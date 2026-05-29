@@ -110,6 +110,13 @@ ipcMain.handle("overlay:resize-content", (_event, width: number, height: number)
   overlayWindow.setContentSize(nextWidth, nextHeight);
 });
 
+ipcMain.handle("overlay:set-opacity", (_event, opacity: number) => {
+  if (!overlayWindow) return;
+
+  const nextOpacity = Math.min(1, Math.max(0.35, opacity));
+  overlayWindow.setOpacity(nextOpacity);
+});
+
 ipcMain.handle("business:get-inventory-context", (_event, text: string) => {
   return getInventoryContextForText(text);
 });
