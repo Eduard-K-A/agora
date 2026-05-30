@@ -9,6 +9,13 @@ import {
   type LiveAudioChunk,
   type LiveAudioSourceStatus
 } from "./liveAudioCapture";
+import {
+  clampOverlayOpacity,
+  formatElapsedCallTime,
+  getConnectionHealth,
+  hasActiveSessionContent,
+  type ConnectionSourceState
+} from "./overlaySession";
 import type {
   CallCustomerType,
   CallScorecard,
