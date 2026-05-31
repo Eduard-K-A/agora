@@ -31,6 +31,7 @@ type ElySalesBridge = {
   getWorkerBaseUrl: () => string;
   hideOverlay?: () => Promise<void>;
   resizeOverlay?: (width: number, height: number) => Promise<void>;
+  setOverlayOpacity?: (opacity: number) => Promise<void>;
   getInventoryContext?: (text: string) => Promise<ScreenContextItem[]>;
   saveCallSummary?: (payload: SaveCallSummaryRequest) => Promise<SaveCallSummaryResponse>;
 };
@@ -136,6 +137,39 @@ function CaptureStatusBadge({ label, status }: { label: string; status: LiveAudi
       <span style={{ color: isError ? "#b91c1c" : "#334155", fontWeight: 600, textTransform: "capitalize" }}>
         {status}
       </span>
+    </div>
+  );
+}
+
+function ConnectionHealthDot({ label, state }: { label: string; state: ConnectionSourceState }) {
+  const health = getConnectionHealth(state);
+
+  return (
+    <div
+      title={`${label}: ${health.label}`}
+      aria-label={`${label}: ${health.label}`}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        minWidth: 0,
+        color: "#475569",
+        fontSize: 11,
+        fontWeight: 650,
+        whiteSpace: "nowrap"
+      }}
+    >
+      <span
+        style={{
+          width: 8,
+          height: 8,
+          flexShrink: 0,
+          borderRadius: 999,
+          background: health.color,
+          boxShadow: health.tone === "connected" ? "0 0 9px rgba(22,163,74,0.62)" : "none"
+        }}
+      />
+      <span>{label}</span>
     </div>
   );
 }
