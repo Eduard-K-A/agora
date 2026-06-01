@@ -984,6 +984,40 @@ function Overlay() {
                   <div className="response-eyebrow">Live insight</div>
                   <div className="response-title">Customer guidance</div>
                 </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div
+                    title="Session timer"
+                    style={{
+                      padding: "5px 8px",
+                      borderRadius: 999,
+                      background: "rgba(241,245,249,0.9)",
+                      color: "#334155",
+                      fontSize: 11,
+                      fontVariantNumeric: "tabular-nums",
+                      fontWeight: 750
+                    }}
+                  >
+                    {formatElapsedCallTime(elapsedSeconds)}
+                  </div>
+                  <button
+                    type="button"
+                    className="ui-button secondary-control"
+                    onClick={handleClearSession}
+                    style={{
+                      minHeight: 28,
+                      padding: "5px 9px",
+                      borderRadius: 999,
+                      border: "1px solid rgba(255,255,255,0.62)",
+                      background: "rgba(241,245,249,0.9)",
+                      color: "#334155",
+                      fontSize: 11,
+                      fontWeight: 650,
+                      ...noDragRegionStyle
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
               </div>
 
               {latestSuggestion && (
