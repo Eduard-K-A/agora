@@ -508,6 +508,20 @@ function Overlay() {
   }, []);
 
   useEffect(() => {
+    if (!isListening) return;
+
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((current) => current + 1);
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [isListening]);
+
+  useEffect(() => {
+    void appBridge?.setOverlayOpacity?.(overlayOpacity);
+  }, [appBridge, overlayOpacity]);
+
+  useEffect(() => {
     const resize = () => {
       if (!shellRef.current || !appBridge?.resizeOverlay) {
         return;
@@ -600,6 +614,21 @@ function Overlay() {
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6, ...noDragRegionStyle }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              marginRight: 2,
+              padding: "5px 8px",
+              borderRadius: 999,
+              background: "rgba(255,255,255,0.78)",
+              border: "1px solid rgba(255,255,255,0.54)"
+            }}
+          >
+            <ConnectionHealthDot label="Agora" state={captureStatus.system} />
+            <ConnectionHealthDot label="Worker" state={workerConnectionState} />
+          </div>
           <div
             style={{
               marginRight: 2,
