@@ -707,7 +707,7 @@ function Overlay() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "minmax(0, 1.45fr) minmax(0, 0.9fr)",
+            gridTemplateColumns: "minmax(0, 1.25fr) minmax(0, 0.78fr) minmax(0, 0.88fr)",
             gap: 8,
             marginBottom: 12
           }}
@@ -757,12 +757,78 @@ function Overlay() {
           >
             {isGeneratingSummary ? "Summarizing..." : "Summary"}
           </button>
+          <button
+            type="button"
+            className="ui-button secondary-control"
+            onClick={handleClearSession}
+            disabled={!canClearSession && !isListening}
+            style={{
+              minHeight: 40,
+              padding: "9px 12px",
+              borderRadius: 12,
+              border: "1px solid rgba(255,255,255,0.62)",
+              background: "rgba(241,245,249,0.9)",
+              color: "#334155",
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.72)",
+              cursor: "pointer",
+              opacity: !canClearSession && !isListening ? 0.48 : 1,
+              ...noDragRegionStyle
+            }}
+          >
+            Clear
+          </button>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          <CaptureStatusBadge label="Rep mic" status={captureStatus.mic} />
-          <CaptureStatusBadge label="Customer stream" status={captureStatus.system} />
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 10, alignItems: "center" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <CaptureStatusBadge label="Rep mic" status={captureStatus.mic} />
+            <CaptureStatusBadge label="Customer stream" status={captureStatus.system} />
+          </div>
+          <div
+            title="Session timer"
+            style={{
+              minWidth: 62,
+              padding: "7px 9px",
+              borderRadius: 10,
+              background: "rgba(15,23,42,0.06)",
+              color: "#334155",
+              fontSize: 13,
+              fontVariantNumeric: "tabular-nums",
+              fontWeight: 750,
+              textAlign: "center"
+            }}
+          >
+            {formatElapsedCallTime(elapsedSeconds)}
+          </div>
         </div>
+
+        <label
+          style={{
+            display: "grid",
+            gridTemplateColumns: "auto minmax(0, 1fr) 38px",
+            alignItems: "center",
+            gap: 9,
+            marginTop: 12,
+            color: "#475569",
+            fontSize: 12,
+            fontWeight: 650
+          }}
+        >
+          <span>Opacity</span>
+          <input
+            type="range"
+            min="0.35"
+            max="1"
+            step="0.01"
+            value={overlayOpacity}
+            onChange={(event) => handleOpacityChange(Number(event.currentTarget.value))}
+            style={{ width: "100%", ...noDragRegionStyle }}
+            aria-label="Overlay opacity"
+          />
+          <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+            {Math.round(overlayOpacity * 100)}%
+          </span>
+        </label>
       </div>
 
       {latestSuggestion && (
