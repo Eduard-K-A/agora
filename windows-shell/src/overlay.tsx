@@ -189,6 +189,8 @@ function Overlay() {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [transcript, setTranscript] = useState<CallTranscriptEntry[]>([]);
   const [latestUtterance, setLatestUtterance] = useState("");
+  const [overlayOpacity, setOverlayOpacity] = useState(0.92);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [analysisDebug, setAnalysisDebug] = useState<{
     transcriptText: string;
     source: "mic" | "system";
@@ -240,6 +242,20 @@ function Overlay() {
       ? "BUBBLE_EXPANDED"
       : "BUBBLE_LISTENING";
   const isSphereActive = captureStatus.mic === "active" || captureStatus.system === "active";
+  const workerConnectionState: ConnectionSourceState =
+    voiceState === "starting" || voiceState === "transcribing" || voiceState === "suggesting" || voiceState === "summarizing"
+      ? "connecting"
+      : voiceState === "error"
+        ? "disconnected"
+        : isListening
+          ? "connected"
+          : "disconnected";
+  const canClearSession = hasActiveSessionContent({
+    transcriptCount: transcript.length,
+    hasSuggestion: !!latestSuggestion,
+    hasSummary: !!callSummary,
+    hasError: !!error || warnings.length > 0
+  });
 
   function updateTranscript(entries: CallTranscriptEntry[]) {
     transcriptRef.current = entries;
