@@ -270,6 +270,34 @@ function Overlay() {
     void appBridge?.hideOverlay?.();
   }
 
+  function resetSessionState() {
+    setWarnings([]);
+    setLatestSuggestion(null);
+    setCallSummary(null);
+    setSavedSummary(null);
+    setLatestUtterance("");
+    setAnalysisDebug(null);
+    setError(null);
+    updateTranscript([]);
+    conversationStateRef.current = null;
+    customerSuggestionRequestIdRef.current += 1;
+  }
+
+  function handleClearSession() {
+    if (isListening) {
+      handleStopListening();
+    }
+
+    resetSessionState();
+    setElapsedSeconds(0);
+  }
+
+  function handleOpacityChange(value: number) {
+    const nextOpacity = clampOverlayOpacity(value);
+    setOverlayOpacity(nextOpacity);
+    void appBridge?.setOverlayOpacity?.(nextOpacity);
+  }
+
   async function loadInventoryContext(text: string): Promise<ScreenContextItem[]> {
     if (!appBridge?.getInventoryContext) {
       return [];
@@ -396,15 +424,8 @@ function Overlay() {
   }
 
   async function handleStartListening() {
-    setError(null);
-    setWarnings([]);
-    setLatestSuggestion(null);
-    setCallSummary(null);
-    setSavedSummary(null);
-    setLatestUtterance("");
-    setAnalysisDebug(null);
-    updateTranscript([]);
-    conversationStateRef.current = null;
+    resetSessionState();
+    setElapsedSeconds(0);
     customerSuggestionRequestIdRef.current = 0;
 
     if (!canListen) {
