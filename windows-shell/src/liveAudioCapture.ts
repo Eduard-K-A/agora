@@ -1,4 +1,5 @@
 import type { CallSpeaker, CallTranscriptEntry } from "./types";
+import type { AgoraVoiceSession } from "./agoraVoice";
 
 export type LiveAudioSource = "mic" | "system" | "unknown";
 export type LiveAudioSourceStatus = "idle" | "starting" | "active" | "blocked" | "error";
@@ -25,6 +26,7 @@ export type LiveAudioCaptureSession = {
 export type StartLiveAudioCaptureOptions = {
   maxUtteranceDurationMs?: number;
   audioFocus?: "microphone" | "customer" | "both";
+  agoraSession?: AgoraVoiceSession;
   onChunk: (chunk: LiveAudioChunk) => void | Promise<void>;
   onStatusChange?: (status: LiveAudioCaptureStatus) => void;
   onWarning?: (warning: string) => void;
@@ -355,6 +357,18 @@ export async function startLiveAudioCapture(
     muteNode.connect(audioContext.destination);
 
     captureHandles.push(handle);
+
+    if (options.agoraSession && (source === "mic" || source === "system")) {
+      try {
+        await options.agoraSession.publishSource(source, stream);
+      } catch (error) {
+        warn(
+          error instanceof Error && error.message
+            ? `Agora voice publish failed for ${source}: ${error.message}`
+            : `Agora voice publish failed for ${source}.`
+        );
+      }
+    }
   };
 
   status.mic = audioFocus === "customer" ? "blocked" : "starting";
@@ -426,6 +440,13 @@ export async function startLiveAudioCapture(
       stopped = true;
       captureHandles.forEach((handle) => flushHandle(handle));
       captureHandles.forEach(stopHandle);
+
+      if (options.agoraSession) {
+        void options.agoraSession.leave().catch((error: unknown) => {
+          console.error("[liveAudioCapture] Agora leave error:", error);
+        });
+      }
+
       allMediaStreams.forEach((stream) => {
         stream.getTracks().forEach((track) => {
           try {
@@ -435,6 +456,7 @@ export async function startLiveAudioCapture(
           }
         });
       });
+
       status.mic = "idle";
       status.system = "idle";
       publishStatus();

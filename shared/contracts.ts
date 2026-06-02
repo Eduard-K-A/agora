@@ -162,6 +162,13 @@ export type AgoraRTMTokenResponse = {
   expiresAt: number;
 };
 
+export type AgoraSessionResponse = {
+  channelName: string;
+  uid: number;
+  rtc: AgoraRTCTokenResponse;
+  rtm: AgoraRTMTokenResponse;
+};
+
 export type CallSessionStatus =
   | "idle"
   | "joining"

@@ -107,18 +107,31 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/agora/rtc-token") {
       const payload = (await request.json()) as { channelName?: string; uid?: number };
-      if (!env.AGORA_APP_ID || !payload.channelName || typeof payload.uid !== "number") {
+      if (!env.AGORA_APP_ID || !env.AGORA_APP_CERTIFICATE || !payload.channelName || typeof payload.uid !== "number") {
         return json({ error: "Missing Agora RTC token inputs" }, { status: 400 });
       }
-      return json(createRTCStub({ appId: env.AGORA_APP_ID, channelName: payload.channelName, uid: payload.uid }));
+      return json(
+        createRTCStub({
+          appId: env.AGORA_APP_ID,
+          appCertificate: env.AGORA_APP_CERTIFICATE,
+          channelName: payload.channelName,
+          uid: payload.uid
+        })
+      );
     }
 
     if (request.method === "POST" && url.pathname === "/agora/rtm-token") {
       const payload = (await request.json()) as { uid?: string };
-      if (!env.AGORA_APP_ID || !payload.uid) {
+      if (!env.AGORA_APP_ID || !env.AGORA_APP_CERTIFICATE || !payload.uid) {
         return json({ error: "Missing Agora RTM token inputs" }, { status: 400 });
       }
-      return json(createRTMStub({ appId: env.AGORA_APP_ID, uid: payload.uid }));
+      return json(
+        createRTMStub({
+          appId: env.AGORA_APP_ID,
+          appCertificate: env.AGORA_APP_CERTIFICATE,
+          uid: payload.uid
+        })
+      );
     }
 
     if (request.method === "POST" && url.pathname === "/realtime/session") {

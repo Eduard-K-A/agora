@@ -2,11 +2,80 @@ import { app, BrowserWindow, Menu, Tray, ipcMain, session, desktopCapturer } fro
 import fs from "node:fs";
 import path from "node:path";
 import { getInventoryContextForText, saveCallSummaryToSqlite } from "./sqliteBusinessData";
-import type { SaveCallSummaryRequest } from "./types";
+import type { AgoraSessionResponse, SaveCallSummaryRequest } from "./types";
+import { buildCallAudioAnalysis, buildCallScorecard, buildCallSuggestion } from "../../worker/src/callCopilot";
+import { createAgoraSessionTokens } from "../../worker/src/agoraToken";
+import { transcribeAudio } from "../../worker/src/transcribe";
+import type { CallAudioAnalysisRequest, CallScorecardRequest, CallSuggestionRequest } from "./types";
 
 let overlayWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
+
+type SerializedFilePayload = {
+  bytes: ArrayBuffer;
+  name: string;
+  type: string;
+};
+
+type Env = {
+  GROQ_API_KEY?: string;
+  AGORA_APP_ID?: string;
+  AGORA_APP_CERTIFICATE?: string;
+};
+
+function loadDevVarsFromFile(filePath: string) {
+  if (!fs.existsSync(filePath)) {
+    return;
+  }
+
+  const contents = fs.readFileSync(filePath, "utf8");
+  for (const line of contents.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
+
+    const separatorIndex = trimmed.indexOf("=");
+    if (separatorIndex === -1) {
+      continue;
+    }
+
+    const key = trimmed.slice(0, separatorIndex).trim();
+    const value = trimmed.slice(separatorIndex + 1).trim();
+    if (key && !process.env[key]) {
+      process.env[key] = value;
+    }
+  }
+}
+
+function loadDevelopmentEnv() {
+  if (app.isPackaged) {
+    return;
+  }
+
+  const candidatePaths = [
+    path.resolve(app.getAppPath(), "..", "worker", ".dev.vars"),
+    path.resolve(process.cwd(), "worker", ".dev.vars"),
+    path.resolve(__dirname, "../../worker/.dev.vars")
+  ];
+
+  for (const candidate of candidatePaths) {
+    loadDevVarsFromFile(candidate);
+  }
+}
+
+function getGroqEnv(): Env {
+  return {
+    GROQ_API_KEY: process.env.GROQ_API_KEY,
+    AGORA_APP_ID: process.env.AGORA_APP_ID,
+    AGORA_APP_CERTIFICATE: process.env.AGORA_APP_CERTIFICATE
+  };
+}
+
+function fileFromPayload(payload: SerializedFilePayload): File {
+  return new File([payload.bytes], payload.name, { type: payload.type });
+}
 
 function hideOverlayWindow() {
   overlayWindow?.hide();
@@ -150,7 +219,36 @@ ipcMain.handle("business:save-call-summary", (_event, payload: SaveCallSummaryRe
   return saveCallSummaryToSqlite(payload);
 });
 
+ipcMain.handle("agora:create-session", (_event, payload?: { repId?: string }): AgoraSessionResponse => {
+  return createAgoraSessionTokens(getGroqEnv(), {
+    repId: payload?.repId
+  });
+});
+
+ipcMain.handle("ai:call-suggest", async (_event, payload: CallSuggestionRequest) => {
+  return buildCallSuggestion(payload, getGroqEnv());
+});
+
+ipcMain.handle("ai:call-summary", async (_event, payload: CallScorecardRequest) => {
+  return buildCallScorecard(payload, getGroqEnv());
+});
+
+ipcMain.handle("ai:transcribe", async (_event, payload: { file: SerializedFilePayload }) => {
+  return transcribeAudio(fileFromPayload(payload.file), getGroqEnv());
+});
+
+ipcMain.handle("ai:call-ingest", async (_event, payload: CallAudioAnalysisRequest & { file: SerializedFilePayload }) => {
+  return buildCallAudioAnalysis(
+    {
+      ...payload,
+      file: fileFromPayload(payload.file)
+    },
+    getGroqEnv()
+  );
+});
+
 app.whenReady().then(() => {
+  loadDevelopmentEnv();
   configureDisplayMediaHandler();
   createTray();
   createOverlayWindow();

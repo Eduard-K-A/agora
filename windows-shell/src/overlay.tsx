@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import ElyIcon from "./assets/ElyIcon.png";
 import { requestCallSuggestion, requestCallSummary, requestTranscription } from "./callCopilotClient";
+import { createAgoraSignalingSession } from "./agoraSignaling";
+import { createAgoraVoiceSession, type AgoraVoiceSession } from "./agoraVoice";
 import {
   createTranscriptEntry,
   startLiveAudioCapture,
@@ -17,11 +19,13 @@ import {
   hasActiveSessionContent,
   type ConnectionSourceState
 } from "./overlaySession";
+import { selectPrimaryResponse } from "./tipSelection";
 import type {
   CallCustomerType,
   CallScorecard,
   CallSuggestion,
   CallTranscriptEntry,
+  AgoraSessionResponse,
   LiveConversationState,
   SaveCallSummaryRequest,
   SaveCallSummaryResponse,
@@ -29,7 +33,7 @@ import type {
 } from "./types";
 
 type ElySalesBridge = {
-  getWorkerBaseUrl: () => string;
+  requestAgoraSession?: (payload?: { repId?: string }) => Promise<AgoraSessionResponse>;
   hideOverlay?: () => Promise<void>;
   resizeOverlay?: (width: number, height: number) => Promise<void>;
   setOverlayOpacity?: (opacity: number) => Promise<void>;
@@ -178,7 +182,6 @@ function ConnectionHealthDot({ label, state }: { label: string; state: Connectio
 
 function Overlay() {
   const appBridge = window.elySales;
-  const workerBaseUrl = appBridge?.getWorkerBaseUrl() ?? "";
   const shellRef = useRef<HTMLDivElement | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [isListening, setIsListening] = useState(false);
@@ -207,6 +210,8 @@ function Overlay() {
   } | null>(null);
 
   const captureSessionRef = useRef<LiveAudioCaptureSession | null>(null);
+  const agoraVoiceSessionRef = useRef<AgoraVoiceSession | null>(null);
+  const agoraSignalingSessionRef = useRef<ReturnType<typeof createAgoraSignalingSession> | null>(null);
   const isListeningRef = useRef(false);
   const transcriptRef = useRef<CallTranscriptEntry[]>([]);
   const conversationStateRef = useRef<LiveConversationState | null>(null);
@@ -318,6 +323,25 @@ function Overlay() {
     customerSuggestionRequestIdRef.current += 1;
   }
 
+  function teardownAgoraSessions() {
+    const voiceSession = agoraVoiceSessionRef.current;
+    const signalingSession = agoraSignalingSessionRef.current;
+    agoraVoiceSessionRef.current = null;
+    agoraSignalingSessionRef.current = null;
+
+    if (voiceSession) {
+      void voiceSession.leave().catch((error: unknown) => {
+        console.error("[Overlay] Agora voice leave error:", error);
+      });
+    }
+
+    if (signalingSession) {
+      void signalingSession.disconnect().catch((error: unknown) => {
+        console.error("[Overlay] Agora signaling disconnect error:", error);
+      });
+    }
+  }
+
   function handleClearSession() {
     if (isListening) {
       handleStopListening();
@@ -368,7 +392,6 @@ function Overlay() {
         ...inventoryContext
       ];
       const suggestion = await requestCallSuggestion({
-        workerBaseUrl,
         mode: "call_copilot",
         latestUtterance: latestUtteranceText,
         recentTranscript: transcriptRef.current,
@@ -391,6 +414,9 @@ function Overlay() {
         lastUpdatedISO: new Date().toISOString()
       };
       setLatestSuggestion(suggestion);
+      void agoraSignalingSessionRef.current?.publishSuggestion(suggestion).catch((error: unknown) => {
+        console.error("[Overlay] Agora suggestion publish error:", error);
+      });
     } catch (err) {
       if (customerSuggestionRequestIdRef.current === requestId) {
         setError(err instanceof Error ? err.message : "Customer feedback generation failed");
@@ -408,7 +434,6 @@ function Overlay() {
       setVoiceState("transcribing");
 
       const transcription = await requestTranscription({
-        workerBaseUrl,
         file: chunk.blob,
         mimeType: chunk.mimeType
       });
@@ -472,8 +497,22 @@ function Overlay() {
       setIsListening(true);
       isListeningRef.current = true;
 
+      if (!appBridge?.requestAgoraSession) {
+        throw new Error("Agora session bridge is unavailable.");
+      }
+
+      const agoraSession = await appBridge.requestAgoraSession({ repId: "ely-sales" });
+      const voiceSession = createAgoraVoiceSession(agoraSession);
+      const signalingSession = createAgoraSignalingSession(agoraSession);
+
+      agoraVoiceSessionRef.current = voiceSession;
+      agoraSignalingSessionRef.current = signalingSession;
+
+      await Promise.all([voiceSession.join(), signalingSession.connect()]);
+
       const session = await startLiveAudioCapture({
         audioFocus: "both",
+        agoraSession: voiceSession,
         onChunk: enqueueAudioChunk,
         onStatusChange: updateCaptureStatus,
         onWarning: (warning) => setWarnings((current) => [...current, warning]),
@@ -495,6 +534,7 @@ function Overlay() {
       setIsListening(false);
       captureSessionRef.current?.stop();
       captureSessionRef.current = null;
+      teardownAgoraSessions();
       setError(err instanceof Error ? err.message : "Unable to start live call listening");
       setVoiceState("error");
     }
@@ -505,6 +545,7 @@ function Overlay() {
     setIsListening(false);
     captureSessionRef.current?.stop();
     captureSessionRef.current = null;
+    teardownAgoraSessions();
     customerSuggestionRequestIdRef.current += 1;
     setVoiceState("idle");
   }
@@ -517,7 +558,6 @@ function Overlay() {
     setVoiceState("summarizing");
     try {
       const result = await requestCallSummary({
-        workerBaseUrl,
         recentTranscript: transcript
       });
       setCallSummary(result);
@@ -542,6 +582,7 @@ function Overlay() {
     return () => {
       isListeningRef.current = false;
       captureSessionRef.current?.stop();
+      teardownAgoraSessions();
     };
   }, []);
 
@@ -866,7 +907,7 @@ function Overlay() {
           <div className="card-header-row">
             <div>
               <div className="card-title">Live Coaching</div>
-              <div className="card-kicker">Most useful guidance appears first.</div>
+              <div className="card-kicker">One tip per customer turn.</div>
             </div>
             <div className="confidence-pill">{Math.round(latestSuggestion.customerTypeConfidence * 100)}% confidence</div>
           </div>
@@ -882,56 +923,14 @@ function Overlay() {
           </div>
 
           <div className="say-this-block">
-            <div className="field-label">Say This</div>
-            <div className="field-copy">{latestSuggestion.sayThis}</div>
+            <div className="field-label">Rep response</div>
+            <div className="field-copy">{selectPrimaryResponse(latestSuggestion)}</div>
           </div>
 
           <div className="support-grid">
-            {latestSuggestion.nextQuestion && (
-              <div className="support-block">
-                <div className="field-label">Next Question</div>
-                <div className="field-copy" style={{ fontWeight: 650 }}>{latestSuggestion.nextQuestion}</div>
-              </div>
-            )}
             <div className="support-block">
-              <div className="field-label">Next Action</div>
-              <div className="field-copy">{latestSuggestion.nextAction}</div>
-            </div>
-            {latestSuggestion.closingMove && (
-              <div className="support-block" style={{ borderColor: "rgba(34,197,94,0.28)" }}>
-                <div className="field-label">Closing Move</div>
-                <div className="field-copy" style={{ color: "#15803d", fontWeight: 650 }}>{latestSuggestion.closingMove}</div>
-              </div>
-            )}
-            {latestSuggestion.objectionType !== "none" && (
-              <div className="support-block" style={{ borderColor: "rgba(239,68,68,0.24)" }}>
-                <div className="field-label">Objection Type</div>
-                <div className="field-copy" style={{ textTransform: "capitalize", color: "#b91c1c", fontWeight: 650 }}>
-                  {latestSuggestion.objectionType}
-                </div>
-              </div>
-            )}
-            {latestSuggestion.empathyLine && (
-              <div className="support-block">
-                <div className="field-label">Empathy Statement</div>
-                <div className="field-copy">{latestSuggestion.empathyLine}</div>
-              </div>
-            )}
-            {latestSuggestion.persuasionTip && (
-              <div className="support-block">
-                <div className="field-label">Persuasion Tip</div>
-                <div className="field-copy">{latestSuggestion.persuasionTip}</div>
-              </div>
-            )}
-            {latestSuggestion.whisper && (
-              <div className="support-block">
-                <div className="field-label">Whisper</div>
-                <div className="field-copy" style={{ fontStyle: "italic", color: "#475569" }}>{latestSuggestion.whisper}</div>
-              </div>
-            )}
-            <div className="support-block">
-              <div className="field-label">Recommended Info</div>
-              <div className="field-copy">{latestSuggestion.recommendedInfo}</div>
+              <div className="field-label">Customer type</div>
+              <div className="field-copy">{customerTypeLabels[latestSuggestion.customerType]}</div>
             </div>
           </div>
         </div>
@@ -1145,78 +1144,24 @@ function Overlay() {
               {latestSuggestion && (
                 <div key={`${latestSuggestion.sayThis}-${latestSuggestion.nextAction}`} className="response-stack response-refresh">
                   <div className="panel-primary">
-                  <div className="response-meta">
-                    <span className="response-chip">{customerTypeLabels[latestSuggestion.customerType]}</span>
-                    <span className="response-confidence">
-                      {Math.round(latestSuggestion.customerTypeConfidence * 100)}% confidence
-                    </span>
-                  </div>
-                  <div className="response-block">
-                    <span>Intent</span>
-                    <p>{latestSuggestion.customerIntent}</p>
-                  </div>
-                  <div className="response-block is-highlight">
-                    <span>Say this</span>
-                    <p style={{ fontWeight: 600, color: "#1e3a8a" }}>{latestSuggestion.sayThis}</p>
-                  </div>
+                    <div className="response-meta">
+                      <span className="response-chip">{customerTypeLabels[latestSuggestion.customerType]}</span>
+                      <span className="response-confidence">
+                        {Math.round(latestSuggestion.customerTypeConfidence * 100)}% confidence
+                      </span>
+                    </div>
+                    <div className="response-block is-highlight">
+                      <span>Rep response</span>
+                      <p style={{ fontWeight: 600, color: "#1e3a8a" }}>{selectPrimaryResponse(latestSuggestion)}</p>
+                    </div>
                   </div>
                   <div className="panel-scroll scrollable-content">
                     <div className="response-followup-grid">
-                  {latestSuggestion.nextQuestion && (
-                    <div className="response-block" style={{ background: "rgba(239, 246, 255, 0.4)" }}>
-                      <span>Next question</span>
-                      <p style={{ fontWeight: 600 }}>{latestSuggestion.nextQuestion}</p>
-                    </div>
-                  )}
-                  <div className="response-block">
-                    <span>Next action</span>
-                    <p>{latestSuggestion.nextAction}</p>
-                  </div>
-                  {latestSuggestion.closingMove && (
-                    <div className="response-block" style={{ borderColor: "rgba(34, 197, 94, 0.3)" }}>
-                      <span>Closing move</span>
-                      <p style={{ fontWeight: 600, color: "#15803d" }}>{latestSuggestion.closingMove}</p>
-                    </div>
-                  )}
-                    </div>
-
-                    <details className="response-details">
-                      <summary>Extra coaching details</summary>
-                      <div className="response-details-body">
-                        {latestSuggestion.objectionType !== "none" && (
-                          <div className="response-block" style={{ borderColor: "rgba(239, 68, 68, 0.3)" }}>
-                            <span>Objection</span>
-                            <p style={{ textTransform: "capitalize", fontWeight: 600, color: "#b91c1c" }}>{latestSuggestion.objectionType}</p>
-                          </div>
-                        )}
-                        {latestSuggestion.empathyLine && (
-                          <div className="response-block">
-                            <span>Empathy</span>
-                            <p>{latestSuggestion.empathyLine}</p>
-                          </div>
-                        )}
-                        {latestSuggestion.persuasionTip && (
-                          <div className="response-block">
-                            <span>Persuasion tip</span>
-                            <p>{latestSuggestion.persuasionTip}</p>
-                          </div>
-                        )}
-                        {latestSuggestion.whisper && (
-                          <div className="response-block">
-                            <span>Whisper</span>
-                            <p style={{ fontStyle: "italic", color: "#475569" }}>{latestSuggestion.whisper}</p>
-                          </div>
-                        )}
-                        <div className="response-block">
-                          <span>Recommended info</span>
-                          <p>{latestSuggestion.recommendedInfo}</p>
-                        </div>
-                        <div className="response-block">
-                          <span>Customer type</span>
-                          <p>{customerTypeLabels[latestSuggestion.customerType]}</p>
-                        </div>
+                      <div className="response-block">
+                        <span>Customer type</span>
+                        <p>{customerTypeLabels[latestSuggestion.customerType]}</p>
                       </div>
-                    </details>
+                    </div>
 
                     <details className="response-details">
                       <summary>Call Transcript</summary>

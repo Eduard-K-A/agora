@@ -74,7 +74,7 @@ npm run dev -w worker
 Start the Electron shell in a second terminal on Windows or macOS:
 
 ```bash
-npm run dev -w windows-shell
+
 ```
 
 ## How To Test
@@ -97,6 +97,6 @@ npm run dev -w windows-shell
 
 ## Notes
 
-- This is a prototype/demo build, not a production sales system.
+- Thinpm run dev -w windows-shells is a prototype/demo build, not a production sales system.
 - The current voice flow is chunked live capture, not continuous streaming.
 - The Worker filters out non-customer turns before generating coaching.

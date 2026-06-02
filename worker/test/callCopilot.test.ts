@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CallCustomerType, CallObjectionType } from "../src/types";
+import type { CallObjectionType } from "../src/types";
 
 const createCompletionMock = vi.hoisted(() => vi.fn());
 const transcribeMock = vi.hoisted(() => vi.fn());
@@ -21,8 +21,7 @@ vi.mock("../src/transcribe", () => ({
 import {
   buildCallAudioAnalysis,
   buildCallScorecard,
-  buildCallSuggestion,
-  buildFallbackSuggestion
+  buildCallSuggestion
 } from "../src/callCopilot";
 
 const env = {
@@ -83,6 +82,24 @@ describe("callCopilot", () => {
 
     expect(suggestion.customerType).toBe("buyer");
     expect(suggestion.recommendedInfo.length).toBeGreaterThan(0);
+    expect(createCompletionMock.mock.calls[0]?.[0].messages[0].content).toContain(
+      "This is generated as a business-oriented rep reply"
+    );
+    expect(createCompletionMock.mock.calls[0]?.[0].messages[0].content).toContain(
+      "customer voice message"
+    );
+    expect(createCompletionMock.mock.calls[0]?.[0].messages[0].content).toContain(
+      "Do not output canned or memorized sales scripts"
+    );
+    expect(createCompletionMock.mock.calls[0]?.[0].messages[0].content).toContain(
+      "tailored to what the customer just said"
+    );
+    expect(createCompletionMock.mock.calls[0]?.[0].messages[0].content).toContain(
+      "must not be a hint"
+    );
+    expect(createCompletionMock.mock.calls[0]?.[0].messages[0].content).toContain(
+      "moves the deal forward"
+    );
     expect(createCompletionMock.mock.calls[0]?.[0].messages[0].content).toContain("SQLite inventory data");
     expect(createCompletionMock.mock.calls[0]?.[0].messages[0].content).toContain("price");
     expect(createCompletionMock.mock.calls[0]?.[0].messages[0].content).toContain("stock");
@@ -105,94 +122,29 @@ describe("callCopilot", () => {
     );
   });
 
-  it.each([
-    {
-      text: "the price is too high for us",
-      objectionType: "price",
-      customerType: "price_sensitive_lead"
-    },
-    {
-      text: "we need to wait until next quarter",
-      objectionType: "timing",
-      customerType: "timing_constrained_lead"
-    },
-    {
-      text: "I need approval from my manager",
-      objectionType: "authority",
-      customerType: "needs_approval_lead"
-    },
-    {
-      text: "we are comparing you against another vendor",
-      objectionType: "competitor",
-      customerType: "comparison_shopper"
-    },
-    {
-      text: "this looks good and we are ready to buy",
-      objectionType: "none",
-      customerType: "buyer"
-    },
-    {
-      text: "can you explain how this works?",
-      objectionType: "confusion",
-      customerType: "inquirer"
-    },
-    {
-      text: "we are an existing customer with a support issue",
-      objectionType: "none",
-      customerType: "support_existing_customer"
-    },
-    {
-      text: "we have no budget and this is not a fit",
-      objectionType: "none",
-      customerType: "not_qualified"
-    },
-    {
-      text: "okay",
-      objectionType: "none",
-      customerType: "unknown"
-    }
-  ] satisfies Array<{
-    text: string;
-    objectionType: CallObjectionType;
-    customerType: CallCustomerType;
-  }>)(
-    "classifies fallback suggestion for $customerType",
-    ({ text, objectionType, customerType }) => {
-      const suggestion = buildFallbackSuggestion(text);
-
-      expect(suggestion.objectionType).toBe(objectionType);
-      expect(suggestion.customerType).toBe(customerType);
-      expect(suggestion.customerTypeConfidence).toBeGreaterThan(0);
-      expect(suggestion.customerIntent.length).toBeGreaterThan(0);
-      expect(suggestion.recommendedInfo.length).toBeGreaterThan(0);
-      expect(suggestion.persuasionTip.length).toBeGreaterThan(0);
-    }
-  );
-
-  it("falls back to local classification when Groq is unavailable", async () => {
+  it("throws when Groq is unavailable instead of returning a scripted response", async () => {
     createCompletionMock.mockRejectedValue(new Error("Groq unavailable"));
 
-    const suggestion = await buildCallSuggestion({
-      mode: "call_copilot",
-      latestUtterance: "I need approval from my manager",
-      recentTranscript: [],
-      screenContext: [],
-      salesContext: {
-        companyName: "Ely Sales Agent",
-        productName: "Ely Sales Agent",
-        industry: "B2B software",
-        prospectName: "Prospect",
-        dealStage: "discovery",
-        repGoal: "move the customer to a clear next step",
-        targetCloseStep: "book a demo",
-        knownObjections: ["authority"],
-        notes: "Prototype test call",
-        tone: "concise, warm, confident"
-      }
-    }, env);
-
-    expect(suggestion.customerType).toBe("needs_approval_lead");
-    expect(suggestion.objectionType).toBe("authority");
+    await expect(
+      buildCallSuggestion({
+        mode: "call_copilot",
+        latestUtterance: "I need approval from my manager",
+        recentTranscript: [],
+        screenContext: [],
+        salesContext: {
+          companyName: "Ely Sales Agent",
+          productName: "Ely Sales Agent",
+          industry: "B2B software",
+          prospectName: "Prospect",
+          dealStage: "discovery",
+          repGoal: "move the customer to a clear next step",
+          targetCloseStep: "book a demo",
+          knownObjections: ["authority"],
+          notes: "Prototype test call",
+          tone: "concise, warm, confident"
+        }
+      }, env)
+    ).rejects.toThrow("Groq unavailable");
   });
 
   it("builds a scorecard from transcript text", async () => {
@@ -255,7 +207,7 @@ describe("callCopilot", () => {
               persuasionTip: "Anchor on measurable value before discussing discounts.",
               empathyLine: "Totally fair.",
               whisper: "Acknowledge the price concern, then reframe around saved time.",
-              sayThis: "Totally fair. Most teams feel that at first.",
+              sayThis: "Totally fair. If the value lines up, I can help you choose the right package and move forward today.",
               nextQuestion: "What budget range would make this easier to approve?",
               nextAction: "Ask what budget range would make this easier to approve.",
               closingMove: "Reframe value, then move to a concrete next step.",
@@ -292,5 +244,7 @@ describe("callCopilot", () => {
     expect(analysis.speaker).toBe("customer");
     expect(analysis.transcriptEntry?.speaker).toBe("customer");
     expect(analysis.suggestion?.customerType).toBe("price_sensitive_lead");
+    expect(analysis.suggestion?.sayThis).toContain("move forward");
+    expect(analysis.suggestion?.sayThis).toMatch(/[.!?]$/);
   });
 });
