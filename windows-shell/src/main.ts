@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, ipcMain, session } from "electron";
+import { app, BrowserWindow, Menu, Tray, ipcMain, session, desktopCapturer } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { getInventoryContextForText, saveCallSummaryToSqlite } from "./sqliteBusinessData";
@@ -10,14 +10,32 @@ let isQuitting = false;
 
 function configureDisplayMediaHandler() {
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    console.log(`[Main] setDisplayMediaRequestHandler invoked. request.audioRequested: ${request.audioRequested}, videoRequested: ${request.videoRequested}`);
     if (!request.audioRequested) {
+      console.warn("[Main] Audio not requested in display media request.");
       callback({});
       return;
     }
 
-    callback({
-      audio: "loopback"
-    });
+    desktopCapturer.getSources({ types: ["screen"] })
+      .then((sources) => {
+        console.log(`[Main] desktopCapturer found ${sources.length} screen sources.`);
+        const primarySource = sources[0];
+        if (!primarySource) {
+          console.warn("[Main] No screen sources found for display media capture.");
+          callback({});
+          return;
+        }
+        console.log(`[Main] Using primary source: ${primarySource.name} (id: ${primarySource.id}) for loopback.`);
+        callback({
+          video: primarySource,
+          audio: "loopback"
+        });
+      })
+      .catch((err) => {
+        console.error("[Main] Error getting sources from desktopCapturer:", err);
+        callback({});
+      });
   });
 }
 
@@ -91,7 +109,10 @@ function createOverlayWindow() {
   });
 
   if (!app.isPackaged) {
-    overlayWindow.loadURL("http://localhost:5173/overlay.html");
+    const devUrl = process.env.ELECTRON_RENDERER_URL 
+      ? `${process.env.ELECTRON_RENDERER_URL}/overlay.html`
+      : "http://localhost:5173/overlay.html";
+    overlayWindow.loadURL(devUrl);
     return;
   }
 
@@ -108,6 +129,13 @@ ipcMain.handle("overlay:resize-content", (_event, width: number, height: number)
   const nextWidth = Math.max(360, Math.ceil(width));
   const nextHeight = Math.max(240, Math.ceil(height));
   overlayWindow.setContentSize(nextWidth, nextHeight);
+});
+
+ipcMain.handle("overlay:set-opacity", (_event, opacity: number) => {
+  if (!overlayWindow) return;
+
+  const nextOpacity = Math.min(1, Math.max(0.35, opacity));
+  overlayWindow.setOpacity(nextOpacity);
 });
 
 ipcMain.handle("business:get-inventory-context", (_event, text: string) => {

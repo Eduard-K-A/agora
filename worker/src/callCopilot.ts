@@ -339,7 +339,8 @@ async function classifyCustomerNeed(
     }>(response.choices[0]?.message?.content);
 
     return parsed ?? fallback;
-  } catch {
+  } catch (err) {
+    console.error("classifyCustomerNeed error:", err);
     return fallback;
   }
 }
@@ -394,7 +395,8 @@ async function classifyCustomerTurn(
       response.choices[0]?.message?.content
     );
     return parsed ?? fallback;
-  } catch {
+  } catch (err) {
+    console.error("classifyCustomerTurn error:", err);
     return fallback;
   }
 }
@@ -685,7 +687,7 @@ export async function buildCallSuggestion(
     "If the customer asks for more units than available, warn the rep clearly and suggest a helpful path such as reserving available units, offering an alternative, splitting fulfillment, or setting expectations around inbound stock.",
     "If the customer asks about price or value, help the rep explain the price in terms of value, urgency, availability, and the customer's use case. Do not promise unauthorized discounts.",
     "If a conversation state is provided, use it to preserve the customer's current need across turns.",
-    "Put the most useful factual context in recommendedInfo, the strategic coaching in persuasionTip, and the rep-ready wording in sayThis.",
+    "Put the most useful factual context in recommendedInfo, the strategic coaching in persuasionTip, the short, tactical sales coach whisper (e.g. 'Acknowledge concern, redirect to value') in whisper, and the rep-ready wording in sayThis.",
     "Make sayThis sound natural, friendly, and customer-facing. It should help the rep persuade without sounding pushy or manipulative.",
     "If confidence is low or the database context is missing, prefer a clarifying question over a strong claim.",
     "Keep every field concise, specific, and immediately actionable for a live call.",
@@ -724,8 +726,12 @@ export async function buildCallSuggestion(
 
     const parsed = await parseJsonContent<CallSuggestion>(response.choices[0]?.message?.content);
     return parsed ?? fallback;
-  } catch {
-    return fallback;
+  } catch (err) {
+    console.error("GROQ CHAT ERROR:", err);
+    return {
+      ...fallback,
+      reason: `Heuristic fallback because the model was unavailable or returned invalid JSON. Error: ${err instanceof Error ? err.message : String(err)}`
+    };
   }
 }
 

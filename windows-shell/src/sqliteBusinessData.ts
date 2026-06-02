@@ -1,15 +1,12 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
+import initSqlJs from "sql.js";
 import type {
   SaveCallSummaryRequest,
   SaveCallSummaryResponse,
   ScreenContextItem
 } from "./types";
 
-const execFileAsync = promisify(execFile);
-const SQLITE_TIMEOUT_MS = 8000;
 
 type InventoryContextRow = {
   sku: string;
@@ -106,36 +103,76 @@ export function resolveBusinessStockDatabasePath(): string {
   return databasePath;
 }
 
-async function runSqlite(databasePath: string, sql: string, jsonOutput = false): Promise<string> {
-  const args = jsonOutput ? ["-json", databasePath, sql] : [databasePath, sql];
-  const { stdout } = await execFileAsync("sqlite3", args, {
-    maxBuffer: 1024 * 1024,
-    timeout: SQLITE_TIMEOUT_MS,
-    windowsHide: true
-  });
+let SQL: any = null;
 
-  return stdout.trim();
+function resolveWasmPath(): string {
+  const candidates = [
+    path.resolve(process.cwd(), "node_modules/sql.js/dist/sql-wasm.wasm"),
+    path.resolve(process.cwd(), "../node_modules/sql.js/dist/sql-wasm.wasm"),
+    path.resolve(__dirname, "../../node_modules/sql.js/dist/sql-wasm.wasm"),
+    path.resolve(__dirname, "../../../node_modules/sql.js/dist/sql-wasm.wasm"),
+    path.resolve(__dirname, "../../../../node_modules/sql.js/dist/sql-wasm.wasm"),
+    path.resolve(__dirname, "sql-wasm.wasm")
+  ];
+  const found = candidates.find((candidate) => fs.existsSync(candidate));
+  if (!found) {
+    throw new Error("sql-wasm.wasm not found");
+  }
+  return found;
 }
 
-async function queryJson<T>(databasePath: string, sql: string): Promise<T[]> {
-  const output = await runSqlite(databasePath, sql, true);
-  return output ? (JSON.parse(output) as T[]) : [];
+async function getSqlDb(databasePath: string) {
+  if (!SQL) {
+    const wasmPath = resolveWasmPath();
+    const wasmBinary = fs.readFileSync(wasmPath) as unknown as ArrayBuffer;
+    SQL = await initSqlJs({ wasmBinary });
+  }
+  const filebuffer = fs.readFileSync(databasePath);
+  return new SQL.Database(filebuffer);
+}
+
+async function queryJson<T>(databasePath: string, sql: string, writeBack = false): Promise<T[]> {
+  const db = await getSqlDb(databasePath);
+  try {
+    const res = db.exec(sql);
+    if (writeBack) {
+      const data = db.export();
+      fs.writeFileSync(databasePath, Buffer.from(data));
+    }
+    if (res.length === 0) return [];
+
+    const columns = res[0].columns;
+    const values = res[0].values;
+    return values.map((row: any) => {
+      const obj: any = {};
+      columns.forEach((col: string, idx: number) => {
+        obj[col] = row[idx];
+      });
+      return obj as T;
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function runSqlite(databasePath: string, sql: string, writeBack = false): Promise<any[]> {
+  return queryJson<any>(databasePath, sql, writeBack);
 }
 
 function buildInventoryContextSql(text: string): string {
   const terms = extractInventorySearchTerms(text);
   const matchClause = terms.length > 0
     ? terms
-        .map((term) => {
-          const pattern = sqliteQuote(`%${term}%`);
-          return [
-            `LOWER(p.sku) LIKE ${pattern}`,
-            `LOWER(p.name) LIKE ${pattern}`,
-            `LOWER(p.category) LIKE ${pattern}`
-          ].join(" OR ");
-        })
-        .map((clause) => `(${clause})`)
-        .join(" OR ")
+      .map((term) => {
+        const pattern = sqliteQuote(`%${term}%`);
+        return [
+          `LOWER(p.sku) LIKE ${pattern}`,
+          `LOWER(p.name) LIKE ${pattern}`,
+          `LOWER(p.category) LIKE ${pattern}`
+        ].join(" OR ");
+      })
+      .map((clause) => `(${clause})`)
+      .join(" OR ")
     : "1 = 1";
 
   return `
@@ -222,7 +259,8 @@ async function ensureSummaryTables(databasePath: string): Promise<void> {
         transcript_json TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
-    `
+    `,
+    true
   );
 }
 
@@ -259,7 +297,8 @@ export async function saveCallSummaryToSqlite(
         ${sqliteQuote(createdAtISO)}
       );
       SELECT last_insert_rowid() AS id, ${sqliteQuote(createdAtISO)} AS created_at;
-    `
+    `,
+    true
   );
   const saved = rows[0];
 
