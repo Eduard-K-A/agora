@@ -8,6 +8,10 @@ let overlayWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 
+function hideOverlayWindow() {
+  overlayWindow?.hide();
+}
+
 function configureDisplayMediaHandler() {
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     console.log(`[Main] setDisplayMediaRequestHandler invoked. request.audioRequested: ${request.audioRequested}, videoRequested: ${request.videoRequested}`);
@@ -105,7 +109,7 @@ function createOverlayWindow() {
     if (isQuitting) return;
 
     event.preventDefault();
-    overlayWindow?.hide();
+    overlayWindow?.show();
   });
 
   if (!app.isPackaged) {
@@ -120,7 +124,7 @@ function createOverlayWindow() {
 }
 
 ipcMain.handle("overlay:minimize", () => {
-  overlayWindow?.hide();
+  hideOverlayWindow();
 });
 
 ipcMain.handle("overlay:resize-content", (_event, width: number, height: number) => {

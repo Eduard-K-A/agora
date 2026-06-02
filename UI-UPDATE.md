@@ -2,7 +2,7 @@
 
 ## Summary
 
-This update redesigns the Ely Sales Agent desktop overlay into a cleaner, more readable Apple-like assistant panel while preserving the existing app behavior. The work is UI-only: it improves layout, hierarchy, live listening states, focused section navigation, coaching readability, transcript presentation, summary placement, and several visual bugs in the overlay.
+This update redesigns the Ely Sales Agent desktop overlay into a cleaner, more readable Apple-like assistant panel while preserving the existing app behavior. It improves layout, hierarchy, live listening states, focused section navigation, coaching readability, transcript presentation, summary placement, app branding, overlay stability, and several visual bugs in the overlay.
 
 The redesign keeps the existing audio capture, transcription, coaching, summary generation, SQLite save flow, Worker calls, and Electron bridge behavior intact.
 
@@ -12,6 +12,12 @@ The redesign keeps the existing audio capture, transcription, coaching, summary 
   - Global renderer styles, design tokens, animations, menus, cards, bubble, and coaching panel styling.
 - `windows-shell/src/overlay.tsx`
   - Renderer JSX layout, view switching presentation, display-only status derivation, and UI-only grouping.
+- `windows-shell/src/assets/ElyIcon.png`
+  - Existing Ely icon asset used as the header app logo.
+- `windows-shell/src/vite-env.d.ts`
+  - Vite client typing so renderer image assets can be imported safely.
+- `windows-shell/src/main.ts`
+  - Overlay window visibility behavior so incidental window/tab focus changes do not hide the overlay.
 
 ## Major UI/UX Changes
 
@@ -23,6 +29,8 @@ The redesign keeps the existing audio capture, transcription, coaching, summary 
   - Call Summary
 - Reworked live mode into a compact listening bubble plus a separate readable coaching panel.
 - Prioritized the most useful live guidance so the agent can immediately see what to say next.
+- Replaced the text-only `ES` app mark with the existing Ely icon while preserving `ES` as a fallback.
+- Stabilized overlay visibility so changing tabs/windows does not automatically send the overlay to tray.
 - Improved empty, loading, disabled, warning, and error presentation.
 - Added subtle motion for listening and customer speech without making the UI distracting.
 
@@ -63,6 +71,10 @@ The redesign keeps the existing audio capture, transcription, coaching, summary 
 
 ## Header And Menu Changes
 
+- Replaced the header `ES` text badge with `ElyIcon.png`.
+- Kept the rounded logo container and centered the icon inside it with padding.
+- Added `alt="Ely Sales Agent logo"` for the image.
+- Preserved `ES` as the fallback if the logo image fails to load.
 - Reworked the header control row into two groups:
   - Left/control group: Menu, status pill, source selector, Worker pill
   - Right/window group: Minimize, Close
@@ -119,6 +131,8 @@ The redesign keeps the existing audio capture, transcription, coaching, summary 
 - Start/Stop remains the primary control.
 - Clear remains a global utility action.
 - Summary generation moved to the Call Summary view.
+- Header minimize and close controls still intentionally hide the overlay to tray.
+- Tray menu/click restore behavior remains available.
 - Disabled states are clearer.
 - Header controls are grouped by purpose.
 - Overlay Opacity remains in the control panel with visible percentage.
@@ -133,6 +147,7 @@ The redesign keeps the existing audio capture, transcription, coaching, summary 
 - Fixed live expanded shell clipping that caused the coaching panel to appear as a giant circle/oval.
 - Improved panel opacity and max-width for readability.
 - Kept `Say This` pinned while secondary content scrolls.
+- Kept the overlay visible and stable when switching to another window or tab.
 
 ## Animation Changes
 
@@ -156,6 +171,8 @@ The redesign keeps the existing audio capture, transcription, coaching, summary 
 - Fixed timer overlap/crowding inside the listening bubble.
 - Fixed excessive empty space at the bottom of the main overlay container.
 - Fixed header control alignment and spacing.
+- Fixed the header logo by replacing the text-only badge with the Ely icon asset and fallback.
+- Fixed overlay auto-hide behavior on tab/window switching by preventing incidental non-quit close events from hiding the window.
 
 ## Verification Commands Passed
 
@@ -166,6 +183,7 @@ npm.cmd run typecheck -w windows-shell
 npm.cmd run test -w windows-shell
 npm.cmd run build -w windows-shell
 git diff --check -- windows-shell\src\overlay.html windows-shell\src\overlay.tsx
+git diff --check -- windows-shell\src\main.ts windows-shell\src\overlay.html windows-shell\src\overlay.tsx windows-shell\src\vite-env.d.ts
 ```
 
 The Windows shell test suite passed:
@@ -177,12 +195,16 @@ The Windows shell test suite passed:
 
 ## Backend And Business Logic Confirmation
 
-No backend, API, audio, Groq, SQLite, Worker, IPC, transcription, speaker classification, or business logic files were intentionally modified as part of the UI redesign.
+No backend, API, audio, Groq, SQLite, Worker, transcription, speaker classification, or business logic files were intentionally modified as part of the UI redesign.
 
-The redesign was limited to renderer UI files:
+Most redesign work was limited to renderer UI files:
 
 - `windows-shell/src/overlay.html`
 - `windows-shell/src/overlay.tsx`
+- `windows-shell/src/assets/ElyIcon.png`
+- `windows-shell/src/vite-env.d.ts`
+
+The only Electron shell behavior adjustment was in `windows-shell/src/main.ts` to keep the overlay visible when switching tabs/windows while preserving intentional minimize, close-to-tray, and tray reopen behavior.
 
 Existing unrelated working-tree changes were left untouched.
 
@@ -190,6 +212,8 @@ Existing unrelated working-tree changes were left untouched.
 
 - Start the Worker and Windows shell using the normal local dev flow.
 - Confirm the full idle panel opens cleanly.
+- Confirm the header shows the Ely icon instead of the text-only `ES` badge.
+- Confirm `ES` appears only if the icon fails to load.
 - Confirm the main panel shrink-wraps to visible content without excess bottom space.
 - Open the menu and verify it appears above all cards.
 - Switch to Live Coaching.
@@ -211,5 +235,9 @@ Existing unrelated working-tree changes were left untouched.
 - Confirm the status pill returns to Idle.
 - Confirm Rep Mic and Customer Stream return to Idle.
 - Confirm Start Listening is available again.
+- Switch to another app/window/tab and confirm the overlay remains visible.
+- Confirm background listening does not stop when switching windows.
+- Click Minimize or Close and confirm the overlay intentionally hides to tray.
+- Reopen from the tray and confirm the overlay returns.
 - Confirm Clear still resets visible session content.
 - Confirm warnings and errors appear as toast-style cards.

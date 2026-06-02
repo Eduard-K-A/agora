@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import ElyIcon from "./assets/ElyIcon.png";
 import { requestCallSuggestion, requestCallSummary, requestTranscription } from "./callCopilotClient";
 import {
   createTranscriptEntry,
@@ -194,6 +195,7 @@ function Overlay() {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [activeMainView, setActiveMainView] = useState<MainPanelView>("coaching");
   const [isViewMenuOpen, setIsViewMenuOpen] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const [analysisDebug, setAnalysisDebug] = useState<{
     transcriptText: string;
     source: "mic" | "system";
@@ -606,8 +608,17 @@ function Overlay() {
         gap: 10,
         ...dragRegionStyle
       }}>
-        <div className="app-mark" aria-hidden="true">
-          ES
+        <div className="app-mark">
+          {logoFailed ? (
+            <span aria-hidden="true">ES</span>
+          ) : (
+            <img
+              className="app-mark-image"
+              src={ElyIcon}
+              alt="Ely Sales Agent logo"
+              onError={() => setLogoFailed(true)}
+            />
+          )}
         </div>
         <div style={{ minWidth: 0, overflowWrap: "break-word" }}>
           <div style={{ fontSize: 18, lineHeight: 1.2, fontWeight: 760, color: "#172033" }}>
