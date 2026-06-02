@@ -40,6 +40,29 @@
         display: none;
       }
 
+      .scrollable-content {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(100, 116, 139, 0.2) transparent;
+      }
+
+      .scrollable-content::-webkit-scrollbar {
+        width: 6px;
+      }
+
+      .scrollable-content::-webkit-scrollbar-track {
+        background: transparent;
+      }
+
+      .scrollable-content::-webkit-scrollbar-thumb {
+        background: rgba(100, 116, 139, 0.2);
+        border-radius: 99px;
+        transition: background 0.25s ease-in-out;
+      }
+
+      .scrollable-content:hover::-webkit-scrollbar-thumb {
+        background: rgba(100, 116, 139, 0.45);
+      }
+
       button,
       .ui-button {
         cursor: pointer;

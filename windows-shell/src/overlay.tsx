@@ -406,9 +406,7 @@ function Overlay() {
       const updatedTranscript = [...transcriptRef.current, transcriptEntry].slice(-30);
       updateTranscript(updatedTranscript);
 
-      if (speaker === "customer") {
-        await generateCustomerFeedback(transcriptEntry.text);
-      }
+      await generateCustomerFeedback(transcriptEntry.text);
 
       setVoiceState(isListeningRef.current ? "listening" : "idle");
     } catch (err) {
@@ -448,6 +446,11 @@ function Overlay() {
           setWarnings((current) => [...current, `Customer audio warning: ${sourceError.message}`]);
         }
       });
+
+      if (!isListeningRef.current) {
+        session.stop();
+        return;
+      }
 
       captureSessionRef.current = session;
       updateCaptureStatus(session.status());
@@ -522,31 +525,16 @@ function Overlay() {
   }, [appBridge, overlayOpacity]);
 
   useEffect(() => {
-    const resize = () => {
-      if (!shellRef.current || !appBridge?.resizeOverlay) {
-        return;
-      }
+    if (!appBridge?.resizeOverlay) return;
 
-      const rect = shellRef.current.getBoundingClientRect();
-      const width = Math.ceil(Math.max(420, rect.width + 24));
-      const height = Math.ceil(Math.max(560, shellRef.current.scrollHeight + 24));
-      void appBridge.resizeOverlay(width, height);
-    };
-
-    resize();
-
-    const observer = typeof ResizeObserver !== "undefined" && shellRef.current
-      ? new ResizeObserver(() => resize())
-      : null;
-
-    if (observer && shellRef.current) {
-      observer.observe(shellRef.current);
+    if (UI_STATE === "DASHBOARD") {
+      void appBridge.resizeOverlay(444, 624);
+    } else if (UI_STATE === "BUBBLE_EXPANDED") {
+      void appBridge.resizeOverlay(376, 560);
+    } else {
+      void appBridge.resizeOverlay(148, 150);
     }
-
-    return () => {
-      observer?.disconnect();
-    };
-  }, [callSummary, captureStatus, error, latestSuggestion, latestUtterance, transcript, warnings, voiceState]);
+  }, [UI_STATE, appBridge]);
 
   return (
     <div
@@ -556,11 +544,14 @@ function Overlay() {
       style={{
         width: UI_STATE === "DASHBOARD" ? 420 : UI_STATE === "BUBBLE_EXPANDED" ? 352 : 124,
         maxWidth: UI_STATE === "DASHBOARD" ? 420 : UI_STATE === "BUBBLE_EXPANDED" ? 352 : 124,
-        height: "auto",
-        minHeight: "fit-content",
+        height: UI_STATE === "DASHBOARD" ? 600 : "auto",
+        maxHeight: UI_STATE === "DASHBOARD" ? 600 : "none",
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
         margin: 12,
         padding: UI_STATE === "DASHBOARD" ? 24 : 0,
-        paddingBottom: UI_STATE === "DASHBOARD" ? 28 : 0,
+        paddingBottom: UI_STATE === "DASHBOARD" ? 24 : 0,
         borderRadius: UI_STATE === "DASHBOARD" ? 20 : 999,
         background: UI_STATE === "DASHBOARD" ? "rgba(255, 255, 255, 0.9)" : "transparent",
         color: "#1f2937",
@@ -574,7 +565,7 @@ function Overlay() {
       }}
     >
       {UI_STATE === "DASHBOARD" ? (
-        <div className="dashboard-view">
+        <div className="dashboard-view" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
       <div style={{
         display: "grid",
         gridTemplateColumns: "34px minmax(0, 1fr) auto",
@@ -692,6 +683,8 @@ function Overlay() {
           </button>
         </div>
       </div>
+
+      <div className="scrollable-content" style={{ flex: 1, overflowY: "auto", paddingRight: 4, display: "flex", flexDirection: "column", gap: 10 }}>
 
       <div
         style={{
@@ -853,55 +846,70 @@ function Overlay() {
             </div>
           </div>
 
+          {latestSuggestion.objectionType !== "none" && (
+            <>
+              <div style={{ fontSize: 12, opacity: 0.72 }}>Objection type</div>
+              <div style={{ marginBottom: 8, lineHeight: 1.45, textTransform: "capitalize", fontWeight: 600, color: "#b91c1c" }}>
+                {latestSuggestion.objectionType}
+              </div>
+            </>
+          )}
+
           <div style={{ fontSize: 12, opacity: 0.72 }}>Intent</div>
           <div style={{ marginBottom: 8, lineHeight: 1.45 }}>{latestSuggestion.customerIntent}</div>
 
           <div style={{ fontSize: 12, opacity: 0.72 }}>Recommended info</div>
           <div style={{ marginBottom: 8, lineHeight: 1.45 }}>{latestSuggestion.recommendedInfo}</div>
 
+          {latestSuggestion.empathyLine && (
+            <>
+              <div style={{ fontSize: 12, opacity: 0.72 }}>Empathy statement</div>
+              <div style={{ marginBottom: 8, lineHeight: 1.45 }}>{latestSuggestion.empathyLine}</div>
+            </>
+          )}
+
+          {latestSuggestion.persuasionTip && (
+            <>
+              <div style={{ fontSize: 12, opacity: 0.72 }}>Persuasion tip</div>
+              <div style={{ marginBottom: 8, lineHeight: 1.45 }}>{latestSuggestion.persuasionTip}</div>
+            </>
+          )}
+
+          {latestSuggestion.whisper && (
+            <>
+              <div style={{ fontSize: 12, opacity: 0.72 }}>Whisper</div>
+              <div style={{ marginBottom: 8, lineHeight: 1.45, fontStyle: "italic", color: "#475569" }}>{latestSuggestion.whisper}</div>
+            </>
+          )}
+
           <div style={{ fontSize: 12, opacity: 0.72 }}>Say this</div>
-          <div style={{ marginBottom: 8, lineHeight: 1.45 }}>{latestSuggestion.sayThis}</div>
+          <div style={{ marginBottom: 8, lineHeight: 1.45, fontWeight: 650, color: "#1e3a8a", background: "rgba(219,234,254,0.35)", padding: "6px 8px", borderRadius: 8 }}>
+            {latestSuggestion.sayThis}
+          </div>
+
+          {latestSuggestion.nextQuestion && (
+            <>
+              <div style={{ fontSize: 12, opacity: 0.72 }}>Next question</div>
+              <div style={{ marginBottom: 8, lineHeight: 1.45, fontWeight: 600 }}>{latestSuggestion.nextQuestion}</div>
+            </>
+          )}
 
           <div style={{ fontSize: 12, opacity: 0.72 }}>Next action</div>
-          <div style={{ lineHeight: 1.45 }}>{latestSuggestion.nextAction}</div>
+          <div style={{ marginBottom: 8, lineHeight: 1.45 }}>{latestSuggestion.nextAction}</div>
+
+          {latestSuggestion.closingMove && (
+            <>
+              <div style={{ fontSize: 12, opacity: 0.72 }}>Closing move</div>
+              <div style={{ lineHeight: 1.45, fontWeight: 600, color: "#15803d" }}>{latestSuggestion.closingMove}</div>
+            </>
+          )}
         </div>
       )}
 
-      {latestUtterance && (
-        <div style={{ marginBottom: 10, fontSize: 13, lineHeight: 1.45 }}>
-          <div style={{ fontSize: 12, opacity: 0.72 }}>Latest customer transcript</div>
-          <div>{latestUtterance}</div>
-        </div>
-      )}
-
-      {analysisDebug && (
-        <div
-          style={{
-            marginBottom: 10,
-            padding: 10,
-            borderRadius: 12,
-            background: "rgba(248,250,252,0.9)",
-            border: "1px solid rgba(255,255,255,0.58)",
-            fontSize: 12,
-            lineHeight: 1.45
-          }}
-        >
-          <div style={{ fontSize: 12, opacity: 0.72, marginBottom: 4 }}>Live analysis</div>
-          <div style={{ marginBottom: 4 }}>
-            <strong>Transcript:</strong> {analysisDebug.transcriptText || "No speech detected"}
-          </div>
-          <div style={{ marginBottom: 4 }}>
-            <strong>Speaker:</strong> {analysisDebug.speaker} ({Math.round(analysisDebug.speakerConfidence * 100)}%)
-          </div>
-          <div>
-            <strong>Reason:</strong> {analysisDebug.reason}
-          </div>
-        </div>
-      )}
 
       {transcriptPreview.length > 0 && (
         <div style={{ marginBottom: 10 }}>
-          <div style={{ fontSize: 12, opacity: 0.72, marginBottom: 4 }}>Customer transcript</div>
+          <div style={{ fontSize: 12, opacity: 0.72, marginBottom: 4 }}>Call transcript</div>
           {transcriptPreview.map((entry, index) => (
             <div key={`${entry.timestampISO}-${index}`} style={{ fontSize: 12, marginBottom: 4, opacity: 0.88 }}>
               <strong>{speakerLabel(entry)}:</strong> {entry.text}
@@ -951,6 +959,7 @@ function Overlay() {
       <div style={{ marginTop: 8, fontSize: 11, opacity: 0.68, lineHeight: 1.45 }}>
         Live call listens to the rep microphone and customer system audio, keeps both transcript turns, and preserves the last recognized customer need across turns.
       </div>
+      </div>
         </div>
       ) : (
         <div className={`bubble-stage ${UI_STATE === "BUBBLE_EXPANDED" ? "is-expanded" : ""}`}>
@@ -978,7 +987,7 @@ function Overlay() {
           </div>
 
           {UI_STATE === "BUBBLE_EXPANDED" && (
-            <div className="bubble-response-panel" style={noDragRegionStyle}>
+            <div className="bubble-response-panel" style={{ ...noDragRegionStyle, maxHeight: 420, display: "flex", flexDirection: "column", overflow: "hidden" }}>
               <div className="response-header">
                 <div>
                   <div className="response-eyebrow">Live insight</div>
@@ -1020,6 +1029,8 @@ function Overlay() {
                 </div>
               </div>
 
+              <div className="scrollable-content" style={{ flex: 1, overflowY: "auto", paddingRight: 4, display: "flex", flexDirection: "column", gap: 8 }}>
+
               {latestSuggestion && (
                 <div key={`${latestSuggestion.sayThis}-${latestSuggestion.nextAction}`} className="response-stack response-refresh">
                   <div className="response-meta">
@@ -1028,6 +1039,12 @@ function Overlay() {
                       {Math.round(latestSuggestion.customerTypeConfidence * 100)}% confidence
                     </span>
                   </div>
+                  {latestSuggestion.objectionType !== "none" && (
+                    <div className="response-block" style={{ borderColor: "rgba(239, 68, 68, 0.3)" }}>
+                      <span>Objection</span>
+                      <p style={{ textTransform: "capitalize", fontWeight: 600, color: "#b91c1c" }}>{latestSuggestion.objectionType}</p>
+                    </div>
+                  )}
                   <div className="response-block">
                     <span>Intent</span>
                     <p>{latestSuggestion.customerIntent}</p>
@@ -1036,14 +1053,44 @@ function Overlay() {
                     <span>Talking point</span>
                     <p>{latestSuggestion.recommendedInfo}</p>
                   </div>
+                  {latestSuggestion.empathyLine && (
+                    <div className="response-block">
+                      <span>Empathy</span>
+                      <p>{latestSuggestion.empathyLine}</p>
+                    </div>
+                  )}
+                  {latestSuggestion.persuasionTip && (
+                    <div className="response-block">
+                      <span>Persuasion tip</span>
+                      <p>{latestSuggestion.persuasionTip}</p>
+                    </div>
+                  )}
+                  {latestSuggestion.whisper && (
+                    <div className="response-block">
+                      <span>Whisper</span>
+                      <p style={{ fontStyle: "italic", color: "#475569" }}>{latestSuggestion.whisper}</p>
+                    </div>
+                  )}
                   <div className="response-block is-highlight">
                     <span>Say this</span>
-                    <p>{latestSuggestion.sayThis}</p>
+                    <p style={{ fontWeight: 600, color: "#1e3a8a" }}>{latestSuggestion.sayThis}</p>
                   </div>
+                  {latestSuggestion.nextQuestion && (
+                    <div className="response-block" style={{ background: "rgba(239, 246, 255, 0.4)" }}>
+                      <span>Next question</span>
+                      <p style={{ fontWeight: 600 }}>{latestSuggestion.nextQuestion}</p>
+                    </div>
+                  )}
                   <div className="response-block">
                     <span>Next action</span>
                     <p>{latestSuggestion.nextAction}</p>
                   </div>
+                  {latestSuggestion.closingMove && (
+                    <div className="response-block" style={{ borderColor: "rgba(34, 197, 94, 0.3)" }}>
+                      <span>Closing move</span>
+                      <p style={{ fontWeight: 600, color: "#15803d" }}>{latestSuggestion.closingMove}</p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1059,6 +1106,7 @@ function Overlay() {
                 <div className="response-alert is-warning">{warnings.slice(-2).join(" ")}</div>
               )}
               {error && <div className="response-alert is-error">{error}</div>}
+              </div>
             </div>
           )}
         </div>

@@ -234,6 +234,7 @@ export async function startLiveAudioCapture(
   const maxUtteranceDurationMs = options.maxUtteranceDurationMs ?? LIVE_AUDIO_MAX_UTTERANCE_MS;
   const audioFocus = options.audioFocus ?? "both";
   const captureHandles: CaptureHandle[] = [];
+  const allMediaStreams: MediaStream[] = [];
   const status = createInitialStatus();
   let stopped = false;
 
@@ -246,6 +247,7 @@ export async function startLiveAudioCapture(
   };
 
   const warn = (message: string) => {
+    console.warn(`[liveAudioCapture] Warning: ${message}`);
     status.warnings = [...status.warnings, message];
     options.onWarning?.(message);
     publishStatus();
@@ -265,6 +267,7 @@ export async function startLiveAudioCapture(
     };
 
     void Promise.resolve(options.onChunk(chunk)).catch((error: unknown) => {
+      console.error(`[liveAudioCapture] onChunk error for ${source}:`, error);
       options.onError?.(source, error instanceof Error ? error : new Error("Audio chunk processing failed."));
     });
   };
@@ -358,59 +361,64 @@ export async function startLiveAudioCapture(
   status.system = audioFocus === "microphone" ? "blocked" : "starting";
   publishStatus();
 
+  let capturedAny = false;
+
   if (audioFocus !== "customer") {
     try {
       const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      allMediaStreams.push(micStream);
       await startCapture("mic", micStream);
       status.mic = "active";
       publishStatus();
+      capturedAny = true;
     } catch (error) {
-      status.mic = "error";
-      publishStatus();
-      throw error instanceof Error ? error : new Error("Unable to access the microphone.");
+      console.error("[liveAudioCapture] Microphone capture error:", error);
+      status.mic = "blocked";
+      warn(
+        error instanceof Error && error.message
+          ? `Microphone capture was blocked: ${error.message}`
+          : "Microphone capture was blocked."
+      );
     }
   }
 
   if (audioFocus !== "microphone") {
     if (!navigator.mediaDevices.getDisplayMedia) {
       status.system = "blocked";
-      warn("System audio capture is not available in this environment. Continuing with microphone only.");
-      return {
-        stop() {
-          stopped = true;
-          captureHandles.forEach(stopHandle);
-          status.mic = "idle";
-          status.system = "idle";
+      warn("System audio capture is not available in this environment.");
+    } else {
+      try {
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          audio: true,
+          video: true
+        });
+
+        const audioTracks = displayStream.getAudioTracks();
+        if (audioTracks.length === 0) {
+          displayStream.getTracks().forEach((track) => track.stop());
+          status.system = "blocked";
+          warn("System audio was not provided by the OS or meeting app.");
+        } else {
+          allMediaStreams.push(displayStream);
+          await startCapture("system", displayStream);
+          status.system = "active";
           publishStatus();
-        },
-        status: () => ({ mic: status.mic, system: status.system, warnings: [...status.warnings] })
-      };
-    }
-
-    try {
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({
-        audio: true,
-        video: false
-      });
-
-      const audioTracks = displayStream.getAudioTracks();
-      if (audioTracks.length === 0) {
-        displayStream.getTracks().forEach((track) => track.stop());
+          capturedAny = true;
+        }
+      } catch (error) {
+        console.error("[liveAudioCapture] getDisplayMedia error:", error);
         status.system = "blocked";
-        warn("System audio was not provided by the OS or meeting app. Continuing with microphone only.");
-      } else {
-        await startCapture("system", new MediaStream(audioTracks));
-        status.system = "active";
-        publishStatus();
+        warn(
+          error instanceof Error && error.message
+            ? `System audio capture was blocked: ${error.message}`
+            : "System audio capture was blocked."
+        );
       }
-    } catch (error) {
-      status.system = "blocked";
-      warn(
-        error instanceof Error && error.message
-          ? `System audio capture was blocked: ${error.message}`
-          : "System audio capture was blocked. Continuing with microphone only."
-      );
     }
+  }
+
+  if (!capturedAny) {
+    throw new Error("Unable to capture any audio stream (microphone or system audio).");
   }
 
   return {
@@ -418,6 +426,15 @@ export async function startLiveAudioCapture(
       stopped = true;
       captureHandles.forEach((handle) => flushHandle(handle));
       captureHandles.forEach(stopHandle);
+      allMediaStreams.forEach((stream) => {
+        stream.getTracks().forEach((track) => {
+          try {
+            track.stop();
+          } catch (e) {
+            console.error("[liveAudioCapture] Error stopping track:", e);
+          }
+        });
+      });
       status.mic = "idle";
       status.system = "idle";
       publishStatus();
