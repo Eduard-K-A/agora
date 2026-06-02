@@ -12,3 +12,32 @@ coverage/
 *.log
 .DS_Store
 windows-shell/out/
+
+# Planning & sensitive documents
+plan.md
+notes.md
+todo.md
+
+# Scratch and temporary scripts
+scratch_*
+temp_*
+
+# IDEs and editors
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+
+# SQLite databases (excluding official mock data)
+*.sqlite
+*.db
+*.sqlite3
+!mock-data/business-stock.sqlite
+
+# OS generated files
+Thumbs.db
+desktop.ini
+
