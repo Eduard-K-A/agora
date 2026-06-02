@@ -83,7 +83,7 @@ function statusColor(status: LiveAudioSourceStatus): string {
 }
 
 function speakerLabel(entry: CallTranscriptEntry): string {
-  if (entry.speaker === "agent") return "Agent";
+  if (entry.speaker === "agent") return "Rep";
   if (entry.speaker === "customer") return "Customer";
   return "Unknown";
 }
@@ -399,6 +399,14 @@ function Overlay() {
       });
 
       if (!text || !transcriptEntry) {
+        setVoiceState(isListeningRef.current ? "listening" : "idle");
+        return;
+      }
+
+      if (transcriptEntry.speaker !== "customer") {
+        setLatestUtterance(transcriptEntry.text);
+        const updatedTranscript = [...transcriptRef.current, transcriptEntry].slice(-30);
+        updateTranscript(updatedTranscript);
         setVoiceState(isListeningRef.current ? "listening" : "idle");
         return;
       }
@@ -923,8 +931,34 @@ function Overlay() {
         <div style={{ marginBottom: 10 }}>
           <div style={{ fontSize: 12, opacity: 0.72, marginBottom: 4 }}>Call transcript</div>
           {transcriptPreview.map((entry, index) => (
-            <div key={`${entry.timestampISO}-${index}`} style={{ fontSize: 12, marginBottom: 4, opacity: 0.88 }}>
-              <strong>{speakerLabel(entry)}:</strong> {entry.text}
+            <div
+              key={`${entry.timestampISO}-${index}`}
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 8,
+                marginBottom: 6,
+                fontSize: 12,
+                lineHeight: 1.45,
+                opacity: 0.92
+              }}
+            >
+              <span
+                style={{
+                  flexShrink: 0,
+                  minWidth: 78,
+                  padding: "3px 8px",
+                  borderRadius: 999,
+                  background: entry.speaker === "customer" ? "rgba(219,234,254,0.7)" : "rgba(241,245,249,0.95)",
+                  color: entry.speaker === "customer" ? "#1d4ed8" : "#475569",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  textAlign: "center"
+                }}
+              >
+                {speakerLabel(entry)}
+              </span>
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{entry.text}</span>
             </div>
           ))}
         </div>
