@@ -16,6 +16,7 @@ import {
   hasActiveSessionContent,
   type ConnectionSourceState
 } from "./overlaySession";
+import { splitIntoSentences } from "./sentenceUtils";
 import type {
   CallCustomerType,
   CallScorecard,
@@ -402,11 +403,22 @@ function Overlay() {
         return;
       }
 
-      setLatestUtterance(transcriptEntry.text);
-      const updatedTranscript = [...transcriptRef.current, transcriptEntry].slice(-30);
-      updateTranscript(updatedTranscript);
+      const sentenceTexts =
+        chunk.source === "system" ? splitIntoSentences(transcriptEntry.text) : [transcriptEntry.text];
+      const usableSentenceTexts = sentenceTexts.length > 0 ? sentenceTexts : [transcriptEntry.text];
 
-      await generateCustomerFeedback(transcriptEntry.text);
+      for (const sentenceText of usableSentenceTexts) {
+        const sentenceTranscriptEntry =
+          sentenceText === transcriptEntry.text
+            ? transcriptEntry
+            : createTranscriptEntry(transcriptEntry.speaker, sentenceText, new Date());
+
+        setLatestUtterance(sentenceTranscriptEntry.text);
+        const updatedTranscript = [...transcriptRef.current, sentenceTranscriptEntry].slice(-30);
+        updateTranscript(updatedTranscript);
+
+        await generateCustomerFeedback(sentenceTranscriptEntry.text);
+      }
 
       setVoiceState(isListeningRef.current ? "listening" : "idle");
     } catch (err) {
