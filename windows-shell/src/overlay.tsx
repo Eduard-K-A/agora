@@ -65,6 +65,7 @@ type PaymentQrState = {
   referenceNumber: string;
   qrCodeBase64: string;
   savedPath?: string;
+  testUrl?: string;
 };
 type AppRegionStyle = React.CSSProperties & {
   WebkitAppRegion?: "drag" | "no-drag";
@@ -1342,10 +1343,32 @@ function Overlay() {
                 <div className="payment-qr-panel">
                   <img src={paymentQr.qrCodeBase64} alt="PayMongo payment QR code" />
                   <div className="payment-reference">Reference {paymentQr.referenceNumber}</div>
-                  <a href={paymentQr.checkoutUrl} target="_blank" rel="noreferrer">
-                    Open checkout link
-                  </a>
+                  {paymentQr.checkoutUrl && (
+                    <a href={paymentQr.checkoutUrl} target="_blank" rel="noreferrer">
+                      Open PayMongo fallback link
+                    </a>
+                  )}
                   {paymentQr.savedPath && <div className="order-save-note">Saved QR to {paymentQr.savedPath}</div>}
+                  <div className="payment-demo-status">
+                    <span>{paymentQr.testUrl ? "PayMongo test mode available" : "PayMongo test simulator unavailable"}</span>
+                    <strong>{formatCurrency(salesOrder.totalCents)}</strong>
+                  </div>
+                  <div className="payment-demo-actions">
+                    <button
+                      type="button"
+                      className="ui-button order-action-button"
+                      onClick={() => paymentQr.testUrl && window.open(paymentQr.testUrl, "_blank", "noopener,noreferrer")}
+                      disabled={!paymentQr.testUrl}
+                      style={noDragRegionStyle}
+                    >
+                      Open PayMongo Test Simulator
+                    </button>
+                  </div>
+                  {!paymentQr.testUrl && (
+                    <div className="order-save-note">
+                      PayMongo only returns a QR Ph simulator URL when using test API keys.
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="ui-button order-action-button"

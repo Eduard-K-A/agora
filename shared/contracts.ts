@@ -189,6 +189,7 @@ export type CreatePaymentLinkResponse = {
   checkoutUrl: string;
   referenceNumber: string;
   qrCodeBase64: string;
+  testUrl?: string;
 };
 
 export type RealtimeSessionTokenResponse = {
