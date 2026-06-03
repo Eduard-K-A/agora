@@ -4,11 +4,14 @@ import initSqlJs from "sql.js";
 import type {
   SaveCallSummaryRequest,
   SaveCallSummaryResponse,
+  SaveSalesOrderRequest,
+  SaveSalesOrderResponse,
   ScreenContextItem
 } from "./types";
 
 
 type InventoryContextRow = {
+  product_id: number;
   sku: string;
   name: string;
   category: string;
@@ -22,6 +25,11 @@ type InventoryContextRow = {
 };
 
 type SavedSummaryRow = {
+  id: number;
+  created_at: string;
+};
+
+type SavedSalesOrderRow = {
   id: number;
   created_at: string;
 };
@@ -188,6 +196,7 @@ function buildInventoryContextSql(text: string): string {
     stock_rollup AS (
       SELECT
         p.sku,
+        p.id AS product_id,
         p.name,
         p.category,
         p.unit_price_cents,
@@ -229,7 +238,7 @@ function formatInventoryContext(row: InventoryContextRow): ScreenContextItem {
   return {
     label: `Inventory: ${row.sku} ${row.name}`,
     summary:
-      `${row.name} has ${row.total_available} available across locations ` +
+      `Product ID ${row.product_id}. ${row.name} (${row.sku}) is priced at ${row.unit_price_cents} cents per unit and has ${row.total_available} available across locations ` +
       `(${row.location_breakdown || "no location stock"}). ` +
       `Reorder point: ${row.reorder_point}; target stock: ${row.target_stock}; status: ${stockStatus}.` +
       inbound
@@ -304,6 +313,118 @@ export async function saveCallSummaryToSqlite(
 
   if (!saved) {
     throw new Error("SQLite did not return a saved summary id.");
+  }
+
+  return {
+    id: saved.id,
+    createdAtISO: saved.created_at,
+    databasePath
+  };
+}
+
+async function ensureSalesOrderTables(databasePath: string): Promise<void> {
+  await runSqlite(
+    databasePath,
+    `
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE IF NOT EXISTS sales_orders (
+        id INTEGER PRIMARY KEY,
+        business_id INTEGER NOT NULL DEFAULT 1,
+        customer_name TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        subtotal_cents INTEGER NOT NULL,
+        total_cents INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sales_order_items (
+        id INTEGER PRIMARY KEY,
+        sales_order_id INTEGER NOT NULL REFERENCES sales_orders(id) ON DELETE CASCADE,
+        product_id INTEGER NOT NULL DEFAULT 0,
+        product_name TEXT NOT NULL,
+        sku TEXT NOT NULL,
+        unit TEXT NOT NULL,
+        quantity INTEGER NOT NULL,
+        unit_price_cents INTEGER NOT NULL,
+        subtotal_cents INTEGER NOT NULL
+      );
+    `,
+    true
+  );
+}
+
+export async function saveSalesOrderToSqlite(
+  input: SaveSalesOrderRequest
+): Promise<SaveSalesOrderResponse> {
+  const databasePath = resolveBusinessStockDatabasePath();
+  const createdAtISO = input.salesOrder.createdAtISO || new Date().toISOString();
+  const items = input.salesOrder.items.map((item) => {
+    const quantity = Math.max(1, Math.round(item.quantity));
+    const unitPriceCents = Math.max(0, Math.round(item.unitPriceCents));
+    return {
+      ...item,
+      productId: Math.max(0, Math.round(item.productId || 0)),
+      quantity,
+      unitPriceCents,
+      subtotalCents: quantity * unitPriceCents
+    };
+  });
+  const subtotalCents = items.reduce((sum, item) => sum + item.subtotalCents, 0);
+
+  await ensureSalesOrderTables(databasePath);
+
+  const itemInsertSql = items
+    .map(
+      (item) => `
+        INSERT INTO sales_order_items (
+          sales_order_id,
+          product_id,
+          product_name,
+          sku,
+          unit,
+          quantity,
+          unit_price_cents,
+          subtotal_cents
+        ) VALUES (
+          (SELECT MAX(id) FROM sales_orders),
+          ${item.productId},
+          ${sqliteQuote(item.productName)},
+          ${sqliteQuote(item.sku)},
+          ${sqliteQuote(item.unit || "unit")},
+          ${item.quantity},
+          ${item.unitPriceCents},
+          ${item.subtotalCents}
+        );
+      `
+    )
+    .join("\n");
+
+  const rows = await queryJson<SavedSalesOrderRow>(
+    databasePath,
+    `
+      INSERT INTO sales_orders (
+        business_id,
+        customer_name,
+        notes,
+        subtotal_cents,
+        total_cents,
+        created_at
+      ) VALUES (
+        1,
+        ${sqliteQuote(input.salesOrder.customerName ?? "")},
+        ${sqliteQuote(input.salesOrder.notes ?? "")},
+        ${subtotalCents},
+        ${subtotalCents},
+        ${sqliteQuote(createdAtISO)}
+      );
+      ${itemInsertSql}
+      SELECT MAX(id) AS id, ${sqliteQuote(createdAtISO)} AS created_at FROM sales_orders;
+    `,
+    true
+  );
+  const saved = rows[0];
+
+  if (!saved) {
+    throw new Error("SQLite did not return a saved sales order id.");
   }
 
   return {

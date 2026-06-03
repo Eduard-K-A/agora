@@ -14,10 +14,16 @@ export type {
   CallAudioAnalysisResponse,
   CallTranscriptEntry,
   CallCustomerNeedCategory,
+  ExtractOrderRequest,
+  ExtractOrderResponse,
   LiveCallAudioSource,
   LiveConversationState,
+  CreatePaymentLinkRequest,
+  CreatePaymentLinkResponse,
   RealtimeSessionTokenResponse,
   SalesContext,
+  SalesOrder,
+  SalesOrderItem,
   ScreenContextItem
 } from "../../shared/contracts";
 
@@ -27,6 +33,7 @@ export type Env = {
   AGORA_CUSTOMER_ID?: string;
   AGORA_CUSTOMER_SECRET?: string;
   GROQ_API_KEY?: string;
+  PAYMONGO_SECRET_KEY?: string;
 };
 
 export type TranscriptionResponse = {
