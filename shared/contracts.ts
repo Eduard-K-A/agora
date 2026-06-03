@@ -141,6 +141,56 @@ export type SaveCallSummaryResponse = {
   databasePath: string;
 };
 
+export type SalesOrderItem = {
+  productId: number;
+  productName: string;
+  sku: string;
+  unit: string;
+  quantity: number;
+  unitPriceCents: number;
+  subtotalCents: number;
+};
+
+export type SalesOrder = {
+  items: SalesOrderItem[];
+  subtotalCents: number;
+  totalCents: number;
+  customerName?: string;
+  notes?: string;
+  createdAtISO: string;
+};
+
+export type ExtractOrderRequest = {
+  recentTranscript: CallTranscriptEntry[];
+  screenContext: ScreenContextItem[];
+};
+
+export type ExtractOrderResponse = {
+  salesOrder: SalesOrder;
+};
+
+export type SaveSalesOrderRequest = {
+  salesOrder: SalesOrder;
+};
+
+export type SaveSalesOrderResponse = {
+  id: number;
+  createdAtISO: string;
+  databasePath: string;
+};
+
+export type CreatePaymentLinkRequest = {
+  amountCents: number;
+  description: string;
+  remarks?: string;
+};
+
+export type CreatePaymentLinkResponse = {
+  checkoutUrl: string;
+  referenceNumber: string;
+  qrCodeBase64: string;
+};
+
 export type RealtimeSessionTokenResponse = {
   ephemeralKey: string;
   sessionId: string;

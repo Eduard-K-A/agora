@@ -1,9 +1,15 @@
 import type {
   CallAudioAnalysisResponse,
+  CreatePaymentLinkRequest,
+  CreatePaymentLinkResponse,
+  ExtractOrderRequest,
+  ExtractOrderResponse,
   CallScorecard,
   CallSuggestion,
   CallTranscriptEntry,
   LiveConversationState,
+  SalesOrder,
+  SaveSalesOrderResponse,
   ScreenContextItem
 } from "./types";
 
@@ -19,6 +25,10 @@ type ElySalesBridge = {
   requestCallSummary?: (input: {
     recentTranscript: CallTranscriptEntry[];
   }) => Promise<CallScorecard>;
+  extractOrder?: (input: ExtractOrderRequest) => Promise<ExtractOrderResponse>;
+  saveSalesOrder?: (input: { salesOrder: SalesOrder }) => Promise<SaveSalesOrderResponse>;
+  createPaymentLink?: (input: CreatePaymentLinkRequest) => Promise<CreatePaymentLinkResponse>;
+  saveQrCode?: (fileName: string, base64Data: string) => Promise<string>;
   requestLiveCallAnalysis?: (input: {
     source: "mic" | "system";
     file: Blob;
@@ -80,6 +90,38 @@ export async function requestScorecard(input: {
   recentTranscript: CallTranscriptEntry[];
 }): Promise<CallScorecard> {
   return requestCallSummary(input);
+}
+
+export async function extractOrderFromTranscript(input: ExtractOrderRequest): Promise<ExtractOrderResponse> {
+  const bridge = getBridge();
+  if (bridge?.extractOrder) {
+    return bridge.extractOrder(input);
+  }
+  throw new Error("Ely Sales bridge is unavailable.");
+}
+
+export async function saveSalesOrder(input: { salesOrder: SalesOrder }): Promise<SaveSalesOrderResponse> {
+  const bridge = getBridge();
+  if (bridge?.saveSalesOrder) {
+    return bridge.saveSalesOrder(input);
+  }
+  throw new Error("Ely Sales bridge is unavailable.");
+}
+
+export async function createPaymentLink(input: CreatePaymentLinkRequest): Promise<CreatePaymentLinkResponse> {
+  const bridge = getBridge();
+  if (bridge?.createPaymentLink) {
+    return bridge.createPaymentLink(input);
+  }
+  throw new Error("Ely Sales bridge is unavailable.");
+}
+
+export async function saveQrCode(fileName: string, base64Data: string): Promise<string> {
+  const bridge = getBridge();
+  if (bridge?.saveQrCode) {
+    return bridge.saveQrCode(fileName, base64Data);
+  }
+  throw new Error("Ely Sales bridge is unavailable.");
 }
 
 export async function requestLiveCallAnalysis(input: {

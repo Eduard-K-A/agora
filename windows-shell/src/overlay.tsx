@@ -1,7 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import ElyIcon from "./assets/ElyIcon.png";
-import { requestCallSuggestion, requestCallSummary, requestTranscription } from "./callCopilotClient";
+import {
+  createPaymentLink,
+  extractOrderFromTranscript,
+  requestCallSuggestion,
+  requestCallSummary,
+  requestTranscription,
+  saveQrCode,
+  saveSalesOrder
+} from "./callCopilotClient";
 import { createAgoraSignalingSession } from "./agoraSignaling";
 import { createAgoraVoiceSession, type AgoraVoiceSession } from "./agoraVoice";
 import {
@@ -29,6 +37,8 @@ import type {
   LiveConversationState,
   SaveCallSummaryRequest,
   SaveCallSummaryResponse,
+  SaveSalesOrderResponse,
+  SalesOrder,
   ScreenContextItem
 } from "./types";
 
@@ -49,7 +59,13 @@ declare global {
 
 type VoiceState = "idle" | "starting" | "listening" | "transcribing" | "suggesting" | "summarizing" | "error";
 type UIState = "DASHBOARD" | "BUBBLE_LISTENING" | "BUBBLE_EXPANDED";
-type MainPanelView = "coaching" | "transcript" | "summary";
+type MainPanelView = "coaching" | "transcript" | "summary" | "order";
+type PaymentQrState = {
+  checkoutUrl: string;
+  referenceNumber: string;
+  qrCodeBase64: string;
+  savedPath?: string;
+};
 type AppRegionStyle = React.CSSProperties & {
   WebkitAppRegion?: "drag" | "no-drag";
 };
@@ -91,6 +107,33 @@ function speakerLabel(entry: CallTranscriptEntry): string {
   if (entry.speaker === "agent") return "Rep";
   if (entry.speaker === "customer") return "Customer";
   return "Unknown";
+}
+
+function formatCurrency(cents: number): string {
+  return new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP"
+  }).format(cents / 100);
+}
+
+function recalculateSalesOrder(order: SalesOrder): SalesOrder {
+  const items = order.items.map((item) => {
+    const quantity = Math.max(1, Math.round(item.quantity));
+    const unitPriceCents = Math.max(0, Math.round(item.unitPriceCents));
+    return {
+      ...item,
+      quantity,
+      unitPriceCents,
+      subtotalCents: quantity * unitPriceCents
+    };
+  });
+  const subtotalCents = items.reduce((sum, item) => sum + item.subtotalCents, 0);
+  return {
+    ...order,
+    items,
+    subtotalCents,
+    totalCents: subtotalCents
+  };
 }
 
 function CaptureStatusBadge({ label, status }: { label: string; status: LiveAudioSourceStatus }) {
@@ -189,7 +232,13 @@ function Overlay() {
   const [latestSuggestion, setLatestSuggestion] = useState<CallSuggestion | null>(null);
   const [callSummary, setCallSummary] = useState<CallScorecard | null>(null);
   const [savedSummary, setSavedSummary] = useState<SaveCallSummaryResponse | null>(null);
+  const [salesOrder, setSalesOrder] = useState<SalesOrder | null>(null);
+  const [originalUnitPrices, setOriginalUnitPrices] = useState<Record<string, number>>({});
+  const [savedSalesOrder, setSavedSalesOrder] = useState<SaveSalesOrderResponse | null>(null);
+  const [paymentQr, setPaymentQr] = useState<PaymentQrState | null>(null);
   const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
+  const [isGeneratingOrder, setIsGeneratingOrder] = useState(false);
+  const [isGeneratingPayment, setIsGeneratingPayment] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [transcript, setTranscript] = useState<CallTranscriptEntry[]>([]);
@@ -290,11 +339,18 @@ function Overlay() {
     hasError: !!error || warnings.length > 0
   });
   const activeMainViewLabel =
-    activeMainView === "coaching" ? "Live Coaching" : activeMainView === "transcript" ? "Call Transcript" : "Call Summary";
+    activeMainView === "coaching"
+      ? "Live Coaching"
+      : activeMainView === "transcript"
+        ? "Call Transcript"
+        : activeMainView === "summary"
+          ? "Call Summary"
+          : "Sales Order";
   const mainViewOptions: { id: MainPanelView; label: string }[] = [
     { id: "coaching", label: "Live Coaching" },
     { id: "transcript", label: "Call Transcript" },
-    { id: "summary", label: "Call Summary" }
+    { id: "summary", label: "Call Summary" },
+    { id: "order", label: "Sales Order" }
   ];
 
   function updateTranscript(entries: CallTranscriptEntry[]) {
@@ -315,6 +371,10 @@ function Overlay() {
     setLatestSuggestion(null);
     setCallSummary(null);
     setSavedSummary(null);
+    setSalesOrder(null);
+    setOriginalUnitPrices({});
+    setSavedSalesOrder(null);
+    setPaymentQr(null);
     setLatestUtterance("");
     setAnalysisDebug(null);
     setError(null);
@@ -576,6 +636,94 @@ function Overlay() {
       setIsGeneratingSummary(false);
       setVoiceState(isListeningRef.current ? "listening" : "idle");
     }
+  }
+
+  async function handleGenerateSalesOrder() {
+    if (transcript.length === 0 || isListening || isGeneratingOrder) return;
+
+    setError(null);
+    setPaymentQr(null);
+    setIsGeneratingOrder(true);
+    try {
+      const inventoryContext = await loadInventoryContext(transcript.map((entry) => entry.text).join(" "));
+      const result = await extractOrderFromTranscript({
+        recentTranscript: transcript,
+        screenContext: [
+          {
+            label: "Order extraction",
+            summary: "Extract only items the customer clearly wants to order. Use catalog prices from inventory context."
+          },
+          ...inventoryContext
+        ]
+      });
+      const nextOrder = recalculateSalesOrder(result.salesOrder);
+      setSalesOrder(nextOrder);
+      setOriginalUnitPrices(
+        Object.fromEntries(nextOrder.items.map((item, index) => [`${item.sku}-${index}`, item.unitPriceCents]))
+      );
+      setActiveMainView("order");
+
+      const saved = await saveSalesOrder({ salesOrder: nextOrder });
+      setSavedSalesOrder(saved);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sales order generation failed");
+    } finally {
+      setIsGeneratingOrder(false);
+    }
+  }
+
+  function handleCancelPaymentConfirmation() {
+    setSalesOrder(null);
+    setSavedSalesOrder(null);
+    setOriginalUnitPrices({});
+    setPaymentQr(null);
+  }
+
+  function handleUnitPriceChange(itemIndex: number, value: string) {
+    setSalesOrder((current) => {
+      if (!current) return current;
+
+      const pesos = Number(value);
+      const unitPriceCents = Number.isFinite(pesos) ? Math.max(0, Math.round(pesos * 100)) : 0;
+      return recalculateSalesOrder({
+        ...current,
+        items: current.items.map((item, index) => (index === itemIndex ? { ...item, unitPriceCents } : item))
+      });
+    });
+  }
+
+  async function handleGeneratePayment() {
+    if (!salesOrder || salesOrder.items.length === 0 || isGeneratingPayment) return;
+
+    const confirmedOrder = recalculateSalesOrder(salesOrder);
+    setSalesOrder(confirmedOrder);
+    setError(null);
+    setIsGeneratingPayment(true);
+    try {
+      const saved = await saveSalesOrder({ salesOrder: confirmedOrder });
+      setSavedSalesOrder(saved);
+
+      const payment = await createPaymentLink({
+        amountCents: confirmedOrder.totalCents,
+        description: `Ely Sales Order #${saved.id}`,
+        remarks: confirmedOrder.customerName
+          ? `Customer: ${confirmedOrder.customerName}`
+          : "Generated by Ely Sales Agent"
+      });
+      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const savedPath = await saveQrCode(`qr-payment-${timestamp}.png`, payment.qrCodeBase64);
+      setPaymentQr({ ...payment, savedPath });
+      void appBridge?.resizeOverlay?.(520, 680);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Payment QR generation failed");
+    } finally {
+      setIsGeneratingPayment(false);
+    }
+  }
+
+  function handleClosePaymentQr() {
+    setPaymentQr(null);
+    void appBridge?.resizeOverlay?.(460, 560);
   }
 
   useEffect(() => {
@@ -1014,6 +1162,15 @@ function Overlay() {
           <div className="field-copy" style={{ marginTop: 8, color: "#647084" }}>
             {callSummary.recommendedFollowUp}
           </div>
+          <button
+            type="button"
+            className="ui-button order-action-button"
+            onClick={handleGenerateSalesOrder}
+            disabled={transcript.length === 0 || isListening || isGeneratingOrder}
+            style={{ marginTop: 12, ...noDragRegionStyle }}
+          >
+            {isGeneratingOrder ? "Generating sales order..." : "Generate Sales Order"}
+          </button>
           {savedSummary && (
             <div style={{ marginTop: 8, fontSize: 11, opacity: 0.62 }}>
               Saved to SQLite summary #{savedSummary.id}
@@ -1048,9 +1205,160 @@ function Overlay() {
           <div className="empty-card" style={{ marginTop: 10 }}>
             {isGeneratingSummary ? "Generating summary..." : "End the call to generate a summary."}
           </div>
+          <button
+            type="button"
+            className="ui-button order-action-button"
+            onClick={handleGenerateSalesOrder}
+            disabled={transcript.length === 0 || isListening || isGeneratingOrder}
+            style={{ marginTop: 12, ...noDragRegionStyle }}
+          >
+            {isGeneratingOrder ? "Generating sales order..." : "Generate Sales Order"}
+          </button>
         </div>
       )}
         </>
+      )}
+
+      {activeMainView === "order" && (
+        <div className="summary-card sales-order-card" style={{ padding: 14 }}>
+          <div className="card-header-row">
+            <div>
+              <div className="card-title">Sales Order</div>
+              <div className="card-kicker">Review prices before creating the payment QR.</div>
+            </div>
+            <button
+              type="button"
+              className="ui-button secondary-control"
+              onClick={handleGenerateSalesOrder}
+              disabled={transcript.length === 0 || isListening || isGeneratingOrder}
+              style={{
+                minHeight: 30,
+                padding: "6px 10px",
+                borderRadius: 999,
+                border: "1px solid rgba(203,213,225,0.54)",
+                background: "rgba(248,250,252,0.92)",
+                color: "#334155",
+                fontSize: 11,
+                fontWeight: 650,
+                opacity: transcript.length === 0 || isListening || isGeneratingOrder ? 0.42 : 1,
+                ...noDragRegionStyle
+              }}
+            >
+              {isGeneratingOrder ? "Generating..." : "Generate"}
+            </button>
+          </div>
+
+          {!salesOrder && (
+            <div className="empty-card" style={{ marginTop: 10 }}>
+              {isGeneratingOrder ? "Extracting order items..." : "Generate a sales order from the call transcript."}
+            </div>
+          )}
+
+          {salesOrder && (
+            <>
+              <div className="order-meta-grid">
+                <div>
+                  <div className="field-label">Customer</div>
+                  <div className="field-copy">{salesOrder.customerName || "Not identified"}</div>
+                </div>
+                <div>
+                  <div className="field-label">Created</div>
+                  <div className="field-copy">{new Date(salesOrder.createdAtISO).toLocaleString()}</div>
+                </div>
+              </div>
+
+              <div className="order-items">
+                {salesOrder.items.map((item, index) => {
+                  const originalUnitPriceCents = originalUnitPrices[`${item.sku}-${index}`] ?? item.unitPriceCents;
+                  const originalPriceChanged = item.unitPriceCents !== originalUnitPriceCents;
+                  return (
+                    <div key={`${item.sku}-${index}`} className="order-item-row">
+                      <div className="order-item-main">
+                        <div className="order-item-title">{item.productName}</div>
+                        <div className="order-item-subtitle">
+                          {item.sku} · Qty {item.quantity} {item.unit}
+                        </div>
+                      </div>
+                      <label className="order-price-field">
+                        <span>Unit price</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={(item.unitPriceCents / 100).toFixed(2)}
+                          onChange={(event) => handleUnitPriceChange(index, event.currentTarget.value)}
+                        />
+                      </label>
+                      <div className="order-line-total">
+                        <span>Subtotal</span>
+                        <strong>{formatCurrency(item.subtotalCents)}</strong>
+                        {originalPriceChanged && <small>Catalog {formatCurrency(originalUnitPriceCents)}</small>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {salesOrder.notes && (
+                <div className="order-notes">
+                  <div className="field-label">Notes</div>
+                  <div className="field-copy">{salesOrder.notes}</div>
+                </div>
+              )}
+
+              <div className="order-total-row">
+                <span>Total</span>
+                <strong>{formatCurrency(salesOrder.totalCents)}</strong>
+              </div>
+
+              {savedSalesOrder && (
+                <div className="order-save-note">Saved to SQLite sales order #{savedSalesOrder.id}</div>
+              )}
+
+              {!paymentQr && (
+                <div className="order-confirm-actions">
+                  <button
+                    type="button"
+                    className="ui-button order-action-button"
+                    onClick={handleGeneratePayment}
+                    disabled={salesOrder.items.length === 0 || salesOrder.totalCents <= 0 || isGeneratingPayment}
+                    style={noDragRegionStyle}
+                  >
+                    {isGeneratingPayment ? "Generating QR..." : "Generate QR Payment"}
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-button order-cancel-button"
+                    onClick={handleCancelPaymentConfirmation}
+                    disabled={isGeneratingPayment}
+                    style={noDragRegionStyle}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+
+              {paymentQr && (
+                <div className="payment-qr-panel">
+                  <img src={paymentQr.qrCodeBase64} alt="PayMongo payment QR code" />
+                  <div className="payment-reference">Reference {paymentQr.referenceNumber}</div>
+                  <a href={paymentQr.checkoutUrl} target="_blank" rel="noreferrer">
+                    Open checkout link
+                  </a>
+                  {paymentQr.savedPath && <div className="order-save-note">Saved QR to {paymentQr.savedPath}</div>}
+                  <button
+                    type="button"
+                    className="ui-button order-action-button"
+                    onClick={handleClosePaymentQr}
+                    style={{ marginTop: 10, ...noDragRegionStyle }}
+                  >
+                    Done
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       )}
 
       {warnings.length > 0 && (

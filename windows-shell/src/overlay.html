@@ -101,6 +101,204 @@
         line-height: 1.45;
       }
 
+      .sales-order-card {
+        animation: dashboardEnter 0.28s var(--ely-ease);
+      }
+
+      .order-meta-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      .order-items {
+        display: grid;
+        gap: 9px;
+        margin-top: 12px;
+      }
+
+      .order-item-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 112px 86px;
+        gap: 10px;
+        align-items: center;
+        padding: 10px;
+        border: 1px solid rgba(203, 213, 225, 0.54);
+        border-radius: 14px;
+        background: rgba(248, 250, 252, 0.78);
+      }
+
+      .order-item-main {
+        min-width: 0;
+      }
+
+      .order-item-title {
+        color: #1e293b;
+        font-size: 12px;
+        font-weight: 760;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+      }
+
+      .order-item-subtitle {
+        margin-top: 3px;
+        color: var(--ely-text-muted);
+        font-size: 10.5px;
+        font-weight: 620;
+        line-height: 1.3;
+      }
+
+      .order-price-field {
+        display: grid;
+        gap: 4px;
+        color: var(--ely-text-muted);
+        font-size: 10px;
+        font-weight: 700;
+      }
+
+      .order-price-field input {
+        width: 100%;
+        min-height: 32px;
+        padding: 6px 8px;
+        border: 1px solid rgba(37, 99, 235, 0.28);
+        border-radius: 10px;
+        outline: none;
+        background: rgba(255, 255, 255, 0.92);
+        color: #172033;
+        font-size: 12px;
+        font-weight: 720;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .order-price-field input:focus {
+        border-color: rgba(37, 99, 235, 0.58);
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+      }
+
+      .order-line-total {
+        display: grid;
+        gap: 3px;
+        justify-items: end;
+        min-width: 0;
+        color: var(--ely-text-muted);
+        font-size: 10px;
+        font-weight: 700;
+      }
+
+      .order-line-total strong {
+        color: #14532d;
+        font-size: 12px;
+        font-weight: 820;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .order-line-total small {
+        color: #b45309;
+        font-size: 9.5px;
+        font-weight: 760;
+      }
+
+      .order-notes {
+        margin-top: 12px;
+        padding: 10px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(203, 213, 225, 0.44);
+      }
+
+      .order-total-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 12px;
+        padding: 12px;
+        border-radius: 14px;
+        background: rgba(220, 252, 231, 0.66);
+        border: 1px solid rgba(34, 197, 94, 0.22);
+        color: #166534;
+        font-size: 13px;
+        font-weight: 780;
+      }
+
+      .order-total-row strong {
+        font-size: 18px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .order-confirm-actions {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px;
+        margin-top: 12px;
+      }
+
+      .order-action-button,
+      .order-cancel-button {
+        min-height: 38px;
+        padding: 9px 12px;
+        border-radius: 13px;
+        font-size: 12px;
+        font-weight: 760;
+        cursor: pointer;
+      }
+
+      .order-action-button {
+        border: 1px solid rgba(37, 99, 235, 0.38);
+        background: rgba(239, 246, 255, 0.94);
+        color: var(--ely-blue);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 7px 18px rgba(59, 130, 246, 0.12);
+      }
+
+      .order-cancel-button {
+        border: 1px solid rgba(203, 213, 225, 0.54);
+        background: rgba(248, 250, 252, 0.92);
+        color: #475569;
+      }
+
+      .order-save-note {
+        margin-top: 8px;
+        color: var(--ely-text-muted);
+        font-size: 10.5px;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+      }
+
+      .payment-qr-panel {
+        display: grid;
+        justify-items: center;
+        gap: 8px;
+        margin-top: 14px;
+        padding: 14px;
+        border: 1px solid rgba(37, 99, 235, 0.24);
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.92);
+        box-shadow: 0 14px 34px rgba(15, 23, 42, 0.08);
+        animation: dashboardEnter 0.28s var(--ely-ease);
+      }
+
+      .payment-qr-panel img {
+        width: min(100%, 320px);
+        aspect-ratio: 1 / 1;
+        border-radius: 12px;
+        border: 1px solid rgba(203, 213, 225, 0.52);
+        background: white;
+      }
+
+      .payment-reference {
+        color: #172033;
+        font-size: 13px;
+        font-weight: 780;
+      }
+
+      .payment-qr-panel a {
+        color: var(--ely-blue);
+        font-size: 11px;
+        font-weight: 720;
+        overflow-wrap: anywhere;
+      }
+
       .app-mark {
         width: 38px;
         height: 38px;

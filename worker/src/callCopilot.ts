@@ -11,7 +11,10 @@ import type {
   CallSuggestion,
   CallSuggestionRequest,
   CallTranscriptEntry,
-  Env
+  Env,
+  ExtractOrderRequest,
+  ExtractOrderResponse,
+  SalesOrder
 } from "./types";
 import { transcribeAudio } from "./transcribe";
 
@@ -82,6 +85,36 @@ const scorecardSchema = {
     repCoaching: { type: "string" }
   },
   required: ["summary", "objections", "buyingSignals", "scriptsUsed", "recommendedFollowUp", "repCoaching"]
+} as const;
+
+const salesOrderSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          productId: { type: "number" },
+          productName: { type: "string" },
+          sku: { type: "string" },
+          unit: { type: "string" },
+          quantity: { type: "number" },
+          unitPriceCents: { type: "number" },
+          subtotalCents: { type: "number" }
+        },
+        required: ["productId", "productName", "sku", "unit", "quantity", "unitPriceCents", "subtotalCents"]
+      }
+    },
+    subtotalCents: { type: "number" },
+    totalCents: { type: "number" },
+    customerName: { type: "string" },
+    notes: { type: "string" },
+    createdAtISO: { type: "string" }
+  },
+  required: ["items", "subtotalCents", "totalCents", "customerName", "notes", "createdAtISO"]
 } as const;
 
 const turnClassificationSchema = {
@@ -527,6 +560,85 @@ export async function buildCallScorecard(
       repCoaching: "No coaching available."
     }
   );
+}
+
+export async function extractOrderFromTranscript(
+  request: ExtractOrderRequest,
+  env: Env
+): Promise<ExtractOrderResponse> {
+  const client = createGroqClient(env);
+  const createdAtISO = new Date().toISOString();
+
+  const systemPrompt = [
+    "You extract a draft sales order from a construction supply sales-call transcript.",
+    "Use only the provided transcript and screenContext catalog/inventory facts.",
+    "Match requested items to actual products in screenContext. Do not invent products, SKUs, prices, or stock facts.",
+    "If quantity is unclear, use 1 only when the customer clearly intends to order the item; otherwise omit the item.",
+    "Use product catalog prices from screenContext for unitPriceCents. Return cents/centavos as integers.",
+    "Set productId to the numeric product id when screenContext provides one; otherwise use 0.",
+    "Set unit to the packaging/unit mentioned in context when available; otherwise use 'unit'.",
+    "customerName and notes must be empty strings when unknown.",
+    "Return only JSON that matches the schema."
+  ].join(" ");
+
+  const response = await client.chat.completions.create({
+    model: "openai/gpt-oss-20b",
+    temperature: 0.3,
+    messages: [
+      {
+        role: "system",
+        content: systemPrompt
+      },
+      {
+        role: "user",
+        content: JSON.stringify({
+          recentTranscript: request.recentTranscript.slice(-40),
+          screenContext: request.screenContext,
+          createdAtISO
+        })
+      }
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "sales_order",
+        strict: true,
+        schema: salesOrderSchema
+      }
+    }
+  });
+
+  const parsed = await parseJsonContent<SalesOrder>(response.choices[0]?.message?.content);
+  if (!parsed) {
+    throw new Error("Groq returned empty or invalid sales order JSON");
+  }
+
+  const items = parsed.items
+    .filter((item) => item.productName && item.sku && item.quantity > 0 && item.unitPriceCents >= 0)
+    .map((item) => {
+      const quantity = Math.max(1, Math.round(Number(item.quantity) || 1));
+      const unitPriceCents = Math.max(0, Math.round(Number(item.unitPriceCents) || 0));
+      return {
+        ...item,
+        productId: Math.max(0, Math.round(Number(item.productId) || 0)),
+        unit: item.unit || "unit",
+        quantity,
+        unitPriceCents,
+        subtotalCents: quantity * unitPriceCents
+      };
+    });
+  const subtotalCents = items.reduce((sum, item) => sum + item.subtotalCents, 0);
+
+  return {
+    salesOrder: {
+      items,
+      subtotalCents,
+      totalCents: subtotalCents,
+      customerName: parsed.customerName || undefined,
+      notes: parsed.notes || undefined,
+      createdAtISO: parsed.createdAtISO || createdAtISO
+    }
+  };
 }
 
 export async function buildCallAudioAnalysis(

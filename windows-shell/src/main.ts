@@ -1,12 +1,13 @@
 import { app, BrowserWindow, Menu, Tray, ipcMain, session, desktopCapturer } from "electron";
 import fs from "node:fs";
 import path from "node:path";
-import { getInventoryContextForText, saveCallSummaryToSqlite } from "./sqliteBusinessData";
-import type { AgoraSessionResponse, SaveCallSummaryRequest } from "./types";
-import { buildCallAudioAnalysis, buildCallScorecard, buildCallSuggestion } from "../../worker/src/callCopilot";
+import { createPayMongoPaymentLink } from "./paymongoClient";
+import { getInventoryContextForText, resolveBusinessStockDatabasePath, saveCallSummaryToSqlite, saveSalesOrderToSqlite } from "./sqliteBusinessData";
+import type { AgoraSessionResponse, CreatePaymentLinkRequest, SaveCallSummaryRequest, SaveSalesOrderRequest } from "./types";
+import { buildCallAudioAnalysis, buildCallScorecard, buildCallSuggestion, extractOrderFromTranscript } from "../../worker/src/callCopilot";
 import { createAgoraSessionTokens } from "../../worker/src/agoraToken";
 import { transcribeAudio } from "../../worker/src/transcribe";
-import type { CallAudioAnalysisRequest, CallScorecardRequest, CallSuggestionRequest } from "./types";
+import type { CallAudioAnalysisRequest, CallScorecardRequest, CallSuggestionRequest, ExtractOrderRequest } from "./types";
 
 let overlayWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -22,6 +23,7 @@ type Env = {
   GROQ_API_KEY?: string;
   AGORA_APP_ID?: string;
   AGORA_APP_CERTIFICATE?: string;
+  PAYMONGO_SECRET_KEY?: string;
 };
 
 function loadDevVarsFromFile(filePath: string) {
@@ -69,8 +71,27 @@ function getGroqEnv(): Env {
   return {
     GROQ_API_KEY: process.env.GROQ_API_KEY,
     AGORA_APP_ID: process.env.AGORA_APP_ID,
-    AGORA_APP_CERTIFICATE: process.env.AGORA_APP_CERTIFICATE
+    AGORA_APP_CERTIFICATE: process.env.AGORA_APP_CERTIFICATE,
+    PAYMONGO_SECRET_KEY: process.env.PAYMONGO_SECRET_KEY
   };
+}
+
+function resolveExportsDirectory(): string {
+  return path.resolve(path.dirname(resolveBusinessStockDatabasePath()), "..", "exports");
+}
+
+function sanitizeFileName(fileName: string): string {
+  return fileName.replace(/[^a-zA-Z0-9._-]/g, "-").replace(/-+/g, "-").slice(0, 120) || "qr-payment.png";
+}
+
+async function saveQrCodeToDisk(fileName: string, base64Data: string): Promise<string> {
+  const qrDirectory = path.join(resolveExportsDirectory(), "qr-codes");
+  await fs.promises.mkdir(qrDirectory, { recursive: true });
+
+  const normalized = base64Data.includes(",") ? base64Data.split(",").pop() ?? "" : base64Data;
+  const targetPath = path.join(qrDirectory, sanitizeFileName(fileName));
+  await fs.promises.writeFile(targetPath, Buffer.from(normalized, "base64"));
+  return targetPath;
 }
 
 function fileFromPayload(payload: SerializedFilePayload): File {
@@ -219,6 +240,10 @@ ipcMain.handle("business:save-call-summary", (_event, payload: SaveCallSummaryRe
   return saveCallSummaryToSqlite(payload);
 });
 
+ipcMain.handle("business:save-sales-order", (_event, payload: SaveSalesOrderRequest) => {
+  return saveSalesOrderToSqlite(payload);
+});
+
 ipcMain.handle("agora:create-session", (_event, payload?: { repId?: string }): AgoraSessionResponse => {
   return createAgoraSessionTokens(getGroqEnv(), {
     repId: payload?.repId
@@ -233,6 +258,10 @@ ipcMain.handle("ai:call-summary", async (_event, payload: CallScorecardRequest) 
   return buildCallScorecard(payload, getGroqEnv());
 });
 
+ipcMain.handle("ai:extract-order", async (_event, payload: ExtractOrderRequest) => {
+  return extractOrderFromTranscript(payload, getGroqEnv());
+});
+
 ipcMain.handle("ai:transcribe", async (_event, payload: { file: SerializedFilePayload }) => {
   return transcribeAudio(fileFromPayload(payload.file), getGroqEnv());
 });
@@ -245,6 +274,14 @@ ipcMain.handle("ai:call-ingest", async (_event, payload: CallAudioAnalysisReques
     },
     getGroqEnv()
   );
+});
+
+ipcMain.handle("payment:create-link", async (_event, payload: CreatePaymentLinkRequest) => {
+  return createPayMongoPaymentLink(payload, getGroqEnv().PAYMONGO_SECRET_KEY);
+});
+
+ipcMain.handle("payment:save-qr", async (_event, fileName: string, base64Data: string) => {
+  return saveQrCodeToDisk(fileName, base64Data);
 });
 
 app.whenReady().then(() => {

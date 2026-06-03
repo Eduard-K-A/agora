@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { SaveCallSummaryRequest } from "./types";
+import type { CreatePaymentLinkRequest, SaveCallSummaryRequest, SaveSalesOrderRequest } from "./types";
 
 type SerializedFilePayload = {
   bytes: ArrayBuffer;
@@ -49,8 +49,12 @@ const bridge = {
   setOverlayOpacity: (opacity: number) => ipcRenderer.invoke("overlay:set-opacity", opacity),
   getInventoryContext: (text: string) => ipcRenderer.invoke("business:get-inventory-context", text),
   saveCallSummary: (payload: SaveCallSummaryRequest) => ipcRenderer.invoke("business:save-call-summary", payload),
+  saveSalesOrder: (payload: SaveSalesOrderRequest) => ipcRenderer.invoke("business:save-sales-order", payload),
   requestCallSuggestion: (payload: unknown) => ipcRenderer.invoke("ai:call-suggest", payload),
   requestCallSummary: (payload: unknown) => ipcRenderer.invoke("ai:call-summary", payload),
+  extractOrder: (payload: unknown) => ipcRenderer.invoke("ai:extract-order", payload),
+  createPaymentLink: (payload: CreatePaymentLinkRequest) => ipcRenderer.invoke("payment:create-link", payload),
+  saveQrCode: (fileName: string, base64Data: string) => ipcRenderer.invoke("payment:save-qr", fileName, base64Data),
   requestTranscription: async (payload: { file: Blob | SerializedFilePayload; mimeType?: string }) =>
     ipcRenderer.invoke("ai:transcribe", { file: await normalizeFilePayload(payload.file, payload.mimeType) }),
   requestLiveCallAnalysis: async (payload: { file: Blob | SerializedFilePayload; mimeType?: string; [key: string]: unknown }) =>
